@@ -1,0 +1,50 @@
+[
+  {
+    "rule_name": "check_oranges_present",
+    "description": "Verify at least one orange is detected.",
+    "anomaly_type": "structural",
+    "python_code": "def check_oranges_present(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    oranges = [n for n in nodes if 'orange' in n.get('label', '').lower()]\n    if not oranges:\n        return False, 0.75, 'no oranges detected'\n    return True, 0.85, f'oranges found: {len(oranges)}'"
+  },
+  {
+    "rule_name": "check_nectarines_present",
+    "description": "Verify at least one nectarine is detected.",
+    "anomaly_type": "structural",
+    "python_code": "def check_nectarines_present(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    nectarines = [n for n in nodes if 'nectarine' in n.get('label', '').lower() or 'peach' in n.get('label', '').lower()]\n    if not nectarines:\n        return False, 0.75, 'no nectarines detected'\n    return True, 0.85, f'nectarines found: {len(nectarines)}'"
+  },
+  {
+    "rule_name": "check_cereals_present",
+    "description": "Verify cereal/grain components are present.",
+    "anomaly_type": "structural",
+    "python_code": "def check_cereals_present(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    cereals = [n for n in nodes if any(w in n.get('label', '').lower() for w in ('cereal', 'grain', 'oat', 'muesli'))]\n    if not cereals:\n        return False, 0.72, 'no cereals detected'\n    return True, 0.82, f'cereals found: {len(cereals)}'"
+  },
+  {
+    "rule_name": "check_banana_chips_present",
+    "description": "Verify banana chips are present.",
+    "anomaly_type": "structural",
+    "python_code": "def check_banana_chips_present(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    banana_chips = [n for n in nodes if any(w in n.get('label', '').lower() for w in ('banana', 'chip', 'crisp', 'dried'))]\n    if not banana_chips:\n        return False, 0.72, 'no banana chips detected'\n    return True, 0.82, f'banana chips found: {len(banana_chips)}'"
+  },
+  {
+    "rule_name": "check_almonds_present",
+    "description": "Verify almonds are present.",
+    "anomaly_type": "structural",
+    "python_code": "def check_almonds_present(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    almonds = [n for n in nodes if any(w in n.get('label', '').lower() for w in ('almond', 'nut'))]\n    if not almonds:\n        return False, 0.72, 'no almonds detected'\n    return True, 0.82, f'almonds found: {len(almonds)}'"
+  },
+  {
+    "rule_name": "check_component_diversity",
+    "description": "Breakfast box must have at least 3 distinct component types (fruit + dry items). Single-type filling is an anomaly.",
+    "anomaly_type": "density",
+    "python_code": "def check_component_diversity(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    if not nodes:\n        return True, 0.5, 'no components'\n    labels = [n.get('label', '').lower() for n in nodes]\n    # Cluster labels into broad categories\n    fruits = sum(1 for l in labels if any(w in l for w in ('orange', 'nectarine', 'peach', 'fruit')))\n    dry = sum(1 for l in labels if any(w in l for w in ('cereal', 'almond', 'banana', 'chip', 'grain', 'nut', 'oat')))\n    total_types = int(fruits > 0) + int(dry > 0)\n    if total_types < 2:\n        return False, 0.82, f'insufficient component diversity: only {total_types} type(s) detected'\n    return True, 0.82, f'diversity ok: {fruits} fruit-nodes, {dry} dry-nodes'"
+  },
+  {
+    "rule_name": "check_node_count_range",
+    "description": "Breakfast box should have multiple detected components; very few or very many suggests anomaly.",
+    "anomaly_type": "density",
+    "python_code": "def check_node_count_range(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    n = len(nodes)\n    if n < 2:\n        return False, 0.80, f'too few components: {n}'\n    if n > 30:\n        return False, 0.65, f'suspiciously many components: {n}'\n    return True, 0.80, f'component count ok: {n}'"
+  },
+  {
+    "rule_name": "check_color_diversity",
+    "description": "Breakfast box should contain visually diverse colours (fruit + dry items have different hues). Low diversity = wrong items.",
+    "anomaly_type": "logical",
+    "python_code": "def check_color_diversity(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    if len(nodes) < 2:\n        return True, 0.5, 'not enough nodes'\n    colors = [n.get('color_mean', [128, 128, 128]) for n in nodes]\n    diffs = []\n    for i in range(len(colors)):\n        for j in range(i+1, len(colors)):\n            d = ((colors[i][0]-colors[j][0])**2 + (colors[i][1]-colors[j][1])**2 + (colors[i][2]-colors[j][2])**2) ** 0.5\n            diffs.append(d)\n    mean_d = sum(diffs) / max(len(diffs), 1)\n    if mean_d < 18.0:\n        return False, 0.78, f'low color diversity: {mean_d:.1f} — possibly wrong item types'\n    return True, 0.78, f'color diversity ok: {mean_d:.1f}'"
+  }
+]

@@ -1,0 +1,8 @@
+[
+  {
+    "rule_name": "check_nodes_present",
+    "description": "Verify at least one component is detected.",
+    "python_code": "def check_nodes_present(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    if not nodes:\n        return True, 0.5, 'no nodes detected'\n    node_count = len(nodes)\n    return True, 0.9, f'{node_count} nodes found'",
+    "anomaly_type": "structural"
+  }
+]

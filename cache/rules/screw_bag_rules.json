@@ -1,0 +1,32 @@
+[
+  {
+    "rule_name": "check_components_present",
+    "description": "Screw bag must contain multiple detectable components.",
+    "anomaly_type": "structural",
+    "python_code": "def check_components_present(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    if not nodes:\n        return False, 0.85, 'no components detected'\n    n = len(nodes)\n    if n < 2:\n        return False, 0.82, f'too few components: {n} — expected screws + nuts + washers'\n    return True, 0.82, f'{n} components found'"
+  },
+  {
+    "rule_name": "check_elongated_components",
+    "description": "At least one elongated component (screw) must be present. No elongated component = missing screws.",
+    "anomaly_type": "structural",
+    "python_code": "def check_elongated_components(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    if not nodes:\n        return True, 0.5, 'no nodes'\n    elongated = []\n    for n in nodes:\n        bbox = n.get('bbox', [0, 0, 1, 1])\n        w = max(1e-6, bbox[2] - bbox[0])\n        h = max(1e-6, bbox[3] - bbox[1])\n        ar = max(w, h) / min(w, h)\n        if ar > 2.0:\n            elongated.append(ar)\n    if not elongated:\n        return False, 0.82, 'no elongated components — screws may be missing'\n    return True, 0.82, f'{len(elongated)} elongated component(s) found'"
+  },
+  {
+    "rule_name": "check_compact_components",
+    "description": "At least two compact components (nuts/washers) must be present alongside elongated ones.",
+    "anomaly_type": "density",
+    "python_code": "def check_compact_components(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    if not nodes:\n        return True, 0.5, 'no nodes'\n    compact = []\n    for n in nodes:\n        bbox = n.get('bbox', [0, 0, 1, 1])\n        w = max(1e-6, bbox[2] - bbox[0])\n        h = max(1e-6, bbox[3] - bbox[1])\n        ar = max(w, h) / min(w, h)\n        if ar < 1.8:\n            compact.append(ar)\n    if len(compact) < 2:\n        return False, 0.80, f'too few compact components (nuts/washers): {len(compact)}'\n    return True, 0.80, f'{len(compact)} compact components found'"
+  },
+  {
+    "rule_name": "check_size_diversity",
+    "description": "Screw bag should have both small (nuts/washers) and larger (screws) components by area. Low size diversity = missing a type.",
+    "anomaly_type": "density",
+    "python_code": "def check_size_diversity(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    if len(nodes) < 3:\n        return True, 0.5, 'not enough nodes'\n    areas = sorted([n.get('area', 0) for n in nodes])\n    # Coefficient of variation of areas\n    mean_a = sum(areas) / len(areas)\n    if mean_a < 1e-6:\n        return True, 0.5, 'zero area'\n    std_a = (sum((a - mean_a)**2 for a in areas) / len(areas)) ** 0.5\n    cv = std_a / mean_a\n    # Low CV = all components same size (missing one size category)\n    if cv < 0.20:\n        return False, 0.78, f'low size diversity: CV={cv:.3f} — missing screw or nut type'\n    return True, 0.78, f'size diversity ok: CV={cv:.3f}'"
+  },
+  {
+    "rule_name": "check_component_count_total",
+    "description": "Screw bag has exactly 6 items (1+1+2+2). Significant deviation signals missing/added items.",
+    "anomaly_type": "density",
+    "python_code": "def check_component_count_total(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    n = len(nodes)\n    # Expected ~6 items; segmentation may merge some → allow 3-8 range\n    if n < 3:\n        return False, 0.82, f'too few components: {n} — expected ~6'\n    if n > 10:\n        return False, 0.72, f'too many components: {n} — possible contamination'\n    return True, 0.80, f'component count plausible: {n}'"
+  }
+]

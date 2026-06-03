@@ -1,0 +1,221 @@
+# ============================================================
+# SceneVAD — Dataset Configuration
+# ============================================================
+# Update the `root` paths to match your local dataset locations.
+# All other values are pre-tuned for RTX 3090 + 16 GB RAM.
+
+# ─────────────────────────────────────────────────────────────
+# Datasets
+# ─────────────────────────────────────────────────────────────
+datasets:
+
+  # ----------------------------------------------------------
+  # MVTec LOCO — logical + structural anomaly detection
+  # https://www.mvtec.com/company/research/datasets/mvtec-loco
+  # ----------------------------------------------------------
+  mvtec_loco:
+    root: "data/datasets/MVTec_LOCO"
+    image_size: 448
+    few_shot_k: [1, 2, 4]
+
+    categories:
+      - breakfast_box
+      - juice_bottle
+      - pushpins
+      - screw_bag
+      - splicing_connectors
+
+    # Human-readable logical constraint descriptions passed to
+    # the GPT-4o rule generator (one per category).
+    constraint_descriptions:
+      breakfast_box: >
+        The box contains a fixed mixture of cereals, banana chips, almonds,
+        oranges, and nectarines in a fixed ratio and relative spatial layout.
+        Deviations in object counts, types, or arrangement are logical anomalies.
+      juice_bottle: >
+        Each juice bottle is filled with one of three liquids (red/yellow/milky)
+        and carries exactly two labels: a fruit-icon label at centre and a
+        "100% Juice" label at the bottom. The liquid colour must match the
+        fruit icon (cherry→red, orange→yellow, banana→milky).
+        Fill level is identical across bottles.
+      pushpins: >
+        The plastic box contains exactly 15 pushpins arranged in a 3×5 grid.
+        Any count other than 15 or any pin outside the grid is a logical anomaly.
+      screw_bag: >
+        Each transparent bag contains exactly 1 long screw, 1 short screw,
+        2 hex nuts, and 2 ring washers. Missing, added, or swapped components
+        are logical anomalies.
+      splicing_connectors: >
+        Exactly two splicing connectors are linked by exactly one cable.
+        The cable colour must match the clamp count
+        (2-clamp→yellow, 3-clamp→blue, 5-clamp→red).
+        The assembly must exhibit mirror symmetry; the cable must terminate
+        at the same relative position on both connectors.
+
+    # Directory layout expected on disk:
+    #   <root>/<category>/train/good/*.png
+    #   <root>/<category>/test/<defect_type>/*.png
+    #   <root>/<category>/ground_truth/<defect_type>/*.png
+    dir_structure:
+      train_normal:  "train/good"
+      test_root:     "test"
+      gt_root:       "ground_truth"
+      normal_label:  "good"
+
+  # ----------------------------------------------------------
+  # MVTec AD — structural anomaly detection (15 categories)
+  # https://www.mvtec.com/company/research/datasets/mvtec-ad
+  # ----------------------------------------------------------
+  mvtec_ad:
+    root: "data/datasets/MVTec_AD"
+    image_size: 448
+    few_shot_k: [1, 2, 4]
+
+    categories:
+      - bottle
+      - cable
+      - capsule
+      - carpet
+      - grid
+      - hazelnut
+      - leather
+      - metal_nut
+      - pill
+      - screw
+      - tile
+      - toothbrush
+      - transistor
+      - wood
+      - zipper
+
+    # No logical constraints for MVTec AD — structural only.
+    constraint_descriptions: {}
+
+    dir_structure:
+      train_normal:  "train/good"
+      test_root:     "test"
+      gt_root:       "ground_truth"
+      normal_label:  "good"
+
+  # ----------------------------------------------------------
+  # VisA — industrial anomaly (12 categories, 3 domains)
+  # https://github.com/amazon-science/spot-diff
+  # ----------------------------------------------------------
+  visa:
+    root: "data/datasets/VisA"
+    image_size: 448
+    few_shot_k: [1, 2, 4]
+
+    categories:
+      - candle
+      - capsules
+      - cashew
+      - chewinggum
+      - fryum
+      - macaroni1
+      - macaroni2
+      - pcb1
+      - pcb2
+      - pcb3
+      - pcb4
+      - pipe_fryum
+
+    constraint_descriptions: {}
+
+    # VisA uses a different directory layout from MVTec.
+    dir_structure:
+      train_normal:  "Data/Images/Normal"
+      test_anomaly:  "Data/Images/Anomaly"
+      test_normal:   "Data/Images/Normal"
+      gt_root:       "Data/Masks/Anomaly"
+      normal_label:  "Normal"
+
+# ─────────────────────────────────────────────────────────────
+# Evaluation settings
+# ─────────────────────────────────────────────────────────────
+evaluation:
+  # Metrics to compute
+  metrics:
+    - auroc          # Area Under ROC  (image-level)
+    - f1_max         # Max F1 across thresholds (image-level)
+    - pixel_auroc    # Pixel-level AUROC
+    - aupro          # Area Under Per-Region Overlap (pixel-level)
+
+  # Where to write result JSON files and visualisations
+  output_dir: "results"
+
+  # Save anomaly heat-map overlays for qualitative inspection
+  save_anomaly_maps: true
+
+  # Save scene-graph visualisations alongside anomaly maps
+  save_scene_graphs: false
+
+  # Maximum FPR for AUPRO integration (standard = 0.3)
+  aupro_max_fpr: 0.3
+
+  # Threshold for binary is_anomaly decision (applied to [0,1] score)
+  decision_threshold: 0.5
+
+# ─────────────────────────────────────────────────────────────
+# Reference sampling settings
+# ─────────────────────────────────────────────────────────────
+reference:
+  # Random seed for reproducible few-shot reference sampling
+  seed: 42
+
+  # Minimum number of references required before validation
+  min_references: 1
+
+  # Reference Validation Module (RVM) thresholds
+  rvm:
+    # CLIP cosine similarity gate: drop refs below this value
+    semantic_sim_threshold: 0.85
+
+    # Self-anomaly gate: drop refs whose leave-one-out patch
+    # distance exceeds this value
+    anomaly_score_threshold: 0.70
+
+    # Number of patches sub-sampled for self-anomaly scoring
+    # (reduce if 16 GB RAM is tight)
+    patch_sample_size: 512
+
+# ─────────────────────────────────────────────────────────────
+# Memory management (16 GB RAM constraint)
+# ─────────────────────────────────────────────────────────────
+memory:
+  # Root directory for memory-mapped feature cache files
+  cache_dir: "cache"
+
+  # Sub-directories
+  feature_cache:   "cache/features"
+  graph_cache:     "cache/memory_bank"
+  rule_cache:      "cache/rules"
+
+  # PCA dimension reduction applied to DINOv2 features before
+  # storing to disk (reduces disk I/O and RAM pressure).
+  # Set to null to disable PCA.
+  pca_dim: 256
+
+  # Maximum number of reference patch features kept in RAM
+  # before flushing to disk.  Lower = less RAM, more disk I/O.
+  max_patches_in_ram: 50000
+
+# ─────────────────────────────────────────────────────────────
+# Preprocessing
+# ─────────────────────────────────────────────────────────────
+preprocessing:
+  # ImageNet normalisation used by DINOv2 and CLIP
+  mean: [0.485, 0.456, 0.406]
+  std:  [0.229, 0.224, 0.225]
+
+  # Interpolation for resizing
+  # options: lanczos | bilinear | nearest
+  resize_interpolation: lanczos
+
+  # Anomaly map upsampling before pixel-level evaluation
+  # Final maps are resized to original image resolution.
+  anomaly_map_interpolation: bilinear
+
+  # Gaussian blur kernel applied to raw anomaly maps
+  # (sigma=0 disables smoothing)
+  anomaly_map_blur_sigma: 4

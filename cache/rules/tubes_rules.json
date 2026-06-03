@@ -1,0 +1,38 @@
+[
+  {
+    "rule_name": "check_nodes_present",
+    "description": "Verify at least one component is detected.",
+    "python_code": "def check_nodes_present(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    if not nodes:\n        return True, 0.5, 'no nodes detected'\n    node_count = len(nodes)\n    return True, 0.9, f'{node_count} nodes found'",
+    "anomaly_type": "structural"
+  },
+  {
+    "rule_name": "check_tube_labels",
+    "description": "Verify all nodes have a 'tube' label.",
+    "python_code": "def check_tube_labels(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    _labels = [n['label'] for n in nodes]\n    if not all(label == 'tube' for label in _labels):\n        return False, 0.8, f'labels: {_labels}'\n    return True, 0.9, 'all nodes have tube label'",
+    "anomaly_type": "logical"
+  },
+  {
+    "rule_name": "check_tube_count",
+    "description": "Verify the count of tubes is within a reasonable range.",
+    "python_code": "def check_tube_count(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    if not nodes:\n        return True, 0.5, 'no nodes detected'\n    _count = [n['count'] for n in nodes if n['label'] == 'tube'][0]\n    if _count is None or not 1 <= _count <= 10:\n        return False, 0.7, f'tube count: {_count}'\n    return True, 0.9, 'tube count within range'",
+    "anomaly_type": "density"
+  },
+  {
+    "rule_name": "check_no_bending",
+    "description": "Verify no nodes have an orientation greater than 0.1 radians.",
+    "python_code": "def check_no_bending(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    _orientations = [n['orientation'] for n in nodes if n['label'] == 'tube']\n    if any(abs(orientation) > 0.1 for orientation in _orientations):\n        return False, 0.8, f'orientations: {_orientations}'\n    return True, 0.9, 'no bending detected'",
+    "anomaly_type": "structural"
+  },
+  {
+    "rule_name": "check_no_folding",
+    "description": "Verify no edges have a spatial relation of 'contains' or 'above/below'.",
+    "python_code": "def check_no_folding(scene_graph):\n    edges = scene_graph.get('edges', [])\n    _relations = [edge['spatial_relation'] for edge in edges]\n    if any(relation in ['contains', 'above', 'below'] for relation in _relations):\n        return False, 0.8, f'relations: {_relations}'\n    return True, 0.9, 'no folding detected'",
+    "anomaly_type": "structural"
+  },
+  {
+    "rule_name": "check_no_squeezing",
+    "description": "Verify no edges have a distance less than 0.1.",
+    "python_code": "def check_no_squeezing(scene_graph):\n    edges = scene_graph.get('edges', [])\n    _distances = [edge['distance'] for edge in edges]\n    if any(distance < 0.1 for distance in _distances):\n        return False, 0.8, f'distances: {_distances}'\n    return True, 0.9, 'no squeezing detected'",
+    "anomaly_type": "structural"
+  }
+]

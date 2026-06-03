@@ -1,0 +1,8 @@
+[
+  {
+    "rule_name": "hazelnut_area",
+    "description": "Hazelnut area must be in normal range.",
+    "anomaly_type": "density",
+    "python_code": "def hazelnut_area(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    if not nodes:\n        return True, 0.4, 'no nodes'\n    total = sum(n.get('area', 0) for n in nodes)\n    if total < 0.10:\n        return False, 0.80, f'area too small: {total:.3f}'\n    return True, 0.80, f'area ok: {total:.3f}'"
+  }
+]

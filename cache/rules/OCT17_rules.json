@@ -1,0 +1,8 @@
+[
+  {
+    "rule_name": "oct_normal_structure",
+    "description": "Checks for the presence of fluid, drusen, or neovascularization in the OCT B-scan",
+    "python_code": "def oct_normal_structure(scene_graph):\n    if 'nodes' in scene_graph and 'edges' in scene_graph:\n        for node in scene_graph['nodes']:\n            if 'color_mean' in node and node['color_mean'] is not None and node['color_mean'] != [0,0,0]:\n                return False, 0.1, 'Color mean is not zero'\n        for edge in scene_graph['edges']:\n            if 'semantic_similarity' in edge and edge['semantic_similarity'] is not None and edge['semantic_similarity'] != 1.0: \n                return False, 0.1, 'Semantic similarity is not 1.0'\n        return True, 0.9, 'Normal OCT B-scan structure'\n    else:\n        return True, 0.5, 'No data'\n",
+    "anomaly_type": "logical"
+  }
+]

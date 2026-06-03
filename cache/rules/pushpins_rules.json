@@ -1,0 +1,26 @@
+[
+  {
+    "rule_name": "check_nodes_count_range",
+    "description": "Pushpin box should contain multiple detectable items. Too few or too many is anomalous. Note: individual pins may not be segmented; use relative comparison.",
+    "anomaly_type": "density",
+    "python_code": "def check_nodes_count_range(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    if not nodes:\n        return False, 0.80, 'no components detected — possibly empty box'\n    n = len(nodes)\n    # At k=1 we compare query node count to reference node count via density score.\n    # Here we check for obviously wrong counts:\n    # very few (< 2) suggests major missing content\n    if n < 2:\n        return False, 0.82, f'too few components: {n} — possible missing pushpins'\n    return True, 0.78, f'component count plausible: {n}'"
+  },
+  {
+    "rule_name": "check_grid_coverage",
+    "description": "Pushpins should be distributed across the box in a grid pattern. Uneven spatial distribution signals missing/displaced pins.",
+    "anomaly_type": "density",
+    "python_code": "def check_grid_coverage(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    if len(nodes) < 3:\n        return True, 0.5, 'not enough nodes to evaluate grid'\n    # Check spatial distribution in both axes\n    xs = [n.get('centroid', [0.5, 0.5])[0] for n in nodes]\n    ys = [n.get('centroid', [0.5, 0.5])[1] for n in nodes]\n    x_spread = max(xs) - min(xs)\n    y_spread = max(ys) - min(ys)\n    # Good grid coverage: spread in both axes\n    if x_spread < 0.20:\n        return False, 0.80, f'pins clustered horizontally: x_spread={x_spread:.3f}'\n    if y_spread < 0.20:\n        return False, 0.80, f'pins clustered vertically: y_spread={y_spread:.3f}'\n    return True, 0.80, f'grid coverage ok: x_spread={x_spread:.2f} y_spread={y_spread:.2f}'"
+  },
+  {
+    "rule_name": "check_color_uniformity",
+    "description": "All pushpins should have similar colour (same-batch pins). High inter-pin colour variance suggests wrong pin types.",
+    "anomaly_type": "logical",
+    "python_code": "def check_color_uniformity(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    if len(nodes) < 2:\n        return True, 0.5, 'not enough nodes'\n    colors = [n.get('color_mean', [128, 128, 128]) for n in nodes]\n    # Mean pairwise distance — pins of same color should have low distance\n    diffs = []\n    for i in range(len(colors)):\n        for j in range(i+1, len(colors)):\n            d = ((colors[i][0]-colors[j][0])**2 + (colors[i][1]-colors[j][1])**2 + (colors[i][2]-colors[j][2])**2) ** 0.5\n            diffs.append(d)\n    mean_d = sum(diffs) / max(len(diffs), 1)\n    # Pushpins of same color: mean_d should be low\n    # Wrong-color pin: dramatically increases mean_d\n    if mean_d > 45.0:\n        return False, 0.78, f'high color variance among pins: {mean_d:.1f} — possible wrong color pin'\n    return True, 0.78, f'color uniformity ok: mean_d={mean_d:.1f}'"
+  },
+  {
+    "rule_name": "check_area_per_component",
+    "description": "Each pin should occupy a small, similar area. One oversized component suggests a foreign object.",
+    "anomaly_type": "structural",
+    "python_code": "def check_area_per_component(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    if not nodes:\n        return True, 0.5, 'no nodes'\n    areas = sorted([n.get('area', 0) for n in nodes], reverse=True)\n    if len(areas) >= 2 and areas[1] > 1e-6:\n        ratio = areas[0] / areas[1]\n        if ratio > 6.0:\n            return False, 0.75, f'one component much larger than others: ratio={ratio:.2f}'\n    total = sum(areas)\n    if total > 0.80:\n        return False, 0.75, f'total area too large: {total:.3f} — possibly wrong object'\n    return True, 0.75, f'area distribution ok: total={total:.3f}'"
+  }
+]

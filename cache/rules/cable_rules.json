@@ -1,0 +1,26 @@
+[
+  {
+    "rule_name": "cable_wire_count",
+    "description": "Cable must have multiple detected segments.",
+    "anomaly_type": "density",
+    "python_code": "def cable_wire_count(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    n = len(nodes)\n    if n < 2:\n        return False, 0.88, f'too few cable segments: {n}'\n    if n > 12:\n        return False, 0.75, f'too many segments: {n}'\n    return True, 0.82, f'wire count ok: {n}'"
+  },
+  {
+    "rule_name": "cable_color_diversity",
+    "description": "Cable wires have distinct colors; swap or missing wire reduces diversity.",
+    "anomaly_type": "logical",
+    "python_code": "def cable_color_diversity(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    if len(nodes) < 2:\n        return True, 0.5, 'not enough nodes'\n    colors = [n.get('color_mean', [128, 128, 128]) for n in nodes]\n    diffs = []\n    for i in range(len(colors)):\n        for j in range(i+1, len(colors)):\n            d = ((colors[i][0]-colors[j][0])**2 +\n                 (colors[i][1]-colors[j][1])**2 +\n                 (colors[i][2]-colors[j][2])**2) ** 0.5\n            diffs.append(d)\n    mean_d = sum(diffs) / max(len(diffs), 1)\n    if mean_d < 22.0:\n        return False, 0.84, f'low color diversity: {mean_d:.1f}'\n    return True, 0.82, f'color diversity ok: {mean_d:.1f}'"
+  },
+  {
+    "rule_name": "cable_spatial_spread",
+    "description": "Cable wires should span expected bundle width.",
+    "anomaly_type": "structural",
+    "python_code": "def cable_spatial_spread(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    if len(nodes) < 2:\n        return True, 0.5, 'not enough nodes'\n    xs = [n.get('centroid', [0.5, 0.5])[0] for n in nodes]\n    spread = max(xs) - min(xs)\n    if spread < 0.08 and len(nodes) >= 3:\n        return False, 0.82, f'wires collapsed: spread={spread:.3f}'\n    return True, 0.80, f'spread ok: {spread:.3f}'"
+  },
+  {
+    "rule_name": "cable_missing_wire",
+    "description": "Detect cut/missing wire by checking for abnormal area imbalance between wire segments.",
+    "anomaly_type": "structural",
+    "python_code": "def cable_missing_wire(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    if len(nodes) < 3:\n        return True, 0.5, 'not enough nodes to assess'\n    areas = sorted([n.get('area', 0) for n in nodes], reverse=True)\n    if areas[1] > 1e-6 and areas[0] / areas[1] > 5.0:\n        return False, 0.80, f'extreme area imbalance: {areas[0]/areas[1]:.2f}x'\n    ys = [n.get('centroid', [0.5, 0.5])[1] for n in nodes]\n    y_spread = max(ys) - min(ys)\n    if y_spread < 0.05 and len(nodes) >= 4:\n        return False, 0.75, f'wires vertically collapsed: y_spread={y_spread:.3f}'\n    return True, 0.78, 'wire distribution ok'"
+  }
+]

@@ -1,0 +1,20 @@
+[
+  {
+    "rule_name": "screw_elongated_shape",
+    "description": "Screw must be elongated; AR < 1.5 signals damage or extreme foreshortening.",
+    "anomaly_type": "structural",
+    "python_code": "def screw_elongated_shape(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    if not nodes:\n        return True, 0.4, 'no nodes'\n    largest = max(nodes, key=lambda n: n.get('area', 0))\n    bbox = largest.get('bbox', [0, 0, 1, 1])\n    w = max(1e-6, bbox[2] - bbox[0])\n    h = max(1e-6, bbox[3] - bbox[1])\n    ar = max(w, h) / min(w, h)\n    # Lowered from 1.8 to 1.5: normal screws at any rotation angle can appear\n    # with AR as low as 1.6 when captured near-horizontally. 1.5 provides margin\n    # while still flagging truly circular/damaged screws (AR close to 1.0).\n    if ar < 1.5:\n        return False, 0.78, f'not elongated: AR={ar:.2f}'\n    return True, 0.80, f'AR ok: {ar:.2f}'"
+  },
+  {
+    "rule_name": "screw_area_coverage",
+    "description": "Screw area must be in expected range.",
+    "anomaly_type": "density",
+    "python_code": "def screw_area_coverage(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    if not nodes:\n        return True, 0.4, 'no nodes'\n    total = sum(n.get('area', 0) for n in nodes)\n    if total < 0.06:\n        return False, 0.80, f'area too small: {total:.3f}'\n    if total > 0.75:\n        return False, 0.75, f'area too large: {total:.3f}'\n    return True, 0.82, f'area ok: {total:.3f}'"
+  },
+  {
+    "rule_name": "screw_scratch_color",
+    "description": "Screw scratch anomaly: scratched metal surface shows bright highlights or colour shift.",
+    "anomaly_type": "logical",
+    "python_code": "def screw_scratch_color(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    if not nodes:\n        return True, 0.4, 'no nodes'\n    largest = max(nodes, key=lambda n: n.get('area', 0))\n    c = largest.get('color_mean', [128, 128, 128])\n    r, g, b = float(c[0]), float(c[1]), float(c[2])\n    brightness = (r + g + b) / 3.0\n    channel_range = (max(r, g, b) - min(r, g, b)) / max(max(r, g, b), 1.0)\n    # Scratch anomaly: surface exposed metal → higher brightness, lower saturation\n    if brightness > 195 and channel_range < 0.12:\n        return False, 0.76, f'possible scratch: very bright uniform surface: {brightness:.1f}'\n    return True, 0.76, f'surface ok: brightness={brightness:.1f}'"
+  }
+]

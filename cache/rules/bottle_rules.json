@@ -1,0 +1,8 @@
+[
+  {
+    "rule_name": "bottle_area_color",
+    "description": "Bottle area and color must be consistent.",
+    "anomaly_type": "structural",
+    "python_code": "def bottle_area_color(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    if not nodes:\n        return True, 0.4, 'no nodes'\n    total = sum(n.get('area', 0) for n in nodes)\n    if total < 0.15:\n        return False, 0.80, f'bottle area too small: {total:.3f}'\n    return True, 0.80, f'bottle area ok: {total:.3f}'"
+  }
+]

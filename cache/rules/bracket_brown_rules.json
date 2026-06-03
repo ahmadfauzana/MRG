@@ -1,0 +1,38 @@
+[
+  {
+    "rule_name": "check_nodes_present",
+    "description": "Verify at least one component is detected.",
+    "python_code": "def check_nodes_present(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    if not nodes:\n        return True, 0.5, 'no nodes detected'\n    node_count = len(nodes)\n    return True, 0.9, f'{node_count} nodes found'",
+    "anomaly_type": "structural"
+  },
+  {
+    "rule_name": "check_nodes_label",
+    "description": "Verify all nodes are labeled as 'brown'.",
+    "python_code": "def check_nodes_label(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    if not nodes:\n        return True, 0.5, 'no nodes detected'\n    _labels = [n['label'] for n in nodes]\n    if all(label == 'brown' for label in _labels):\n        return True, 0.9, 'all nodes labeled as brown'\n    return False, 0.1, 'nodes not labeled as brown'",
+    "anomaly_type": "logical"
+  },
+  {
+    "rule_name": "check_nodes_color",
+    "description": "Verify all nodes have a dominant color with a brown hue.",
+    "python_code": "def check_nodes_color(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    if not nodes:\n        return True, 0.5, 'no nodes detected'\n    _colors = [n['color_mean'] for n in nodes]\n    if all(np.mean(color) > 100 for color in _colors):\n        return True, 0.9, 'all nodes have a brown hue'\n    return False, 0.1, 'nodes do not have a brown hue'",
+    "anomaly_type": "logical"
+  },
+  {
+    "rule_name": "check_nodes_area",
+    "description": "Verify all nodes have an area greater than 0.1.",
+    "python_code": "def check_nodes_area(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    if not nodes:\n        return True, 0.5, 'no nodes detected'\n    _areas = [n['area'] for n in nodes]\n    if all(area > 0.1 for area in _areas):\n        return True, 0.9, 'all nodes have an area greater than 0.1'\n    return False, 0.1, 'nodes do not have an area greater than 0.1'",
+    "anomaly_type": "logical"
+  },
+  {
+    "rule_name": "check_edges_present",
+    "description": "Verify at least one edge is detected.",
+    "python_code": "def check_edges_present(scene_graph):\n    edges = scene_graph.get('edges', [])\n    if not edges:\n        return True, 0.5, 'no edges detected'\n    edge_count = len(edges)\n    return True, 0.9, f'{edge_count} edges found'",
+    "anomaly_type": "structural"
+  },
+  {
+    "rule_name": "check_edges_spatial_relation",
+    "description": "Verify all edges have a spatial relation of 'contains'.",
+    "python_code": "def check_edges_spatial_relation(scene_graph):\n    edges = scene_graph.get('edges', [])\n    if not edges:\n        return True, 0.5, 'no edges detected'\n    _relations = [edge['spatial_relation'] for edge in edges]\n    if all(relation == 'contains' for relation in _relations):\n        return True, 0.9, 'all edges have a spatial relation of contains'\n    return False, 0.1, 'edges do not have a spatial relation of contains'",
+    "anomaly_type": "logical"
+  }
+]

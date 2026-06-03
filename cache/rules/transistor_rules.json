@@ -1,0 +1,32 @@
+[
+  {
+    "rule_name": "transistor_component_present",
+    "description": "Transistor body must be detectable.",
+    "anomaly_type": "structural",
+    "python_code": "def transistor_component_present(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    if not nodes:\n        return False, 0.90, 'no component detected \u2014 possible misplaced'\n    return True, 0.85, f'{len(nodes)} components found'"
+  },
+  {
+    "rule_name": "transistor_centroid_center",
+    "description": "Transistor body centroid must be in the central image region.",
+    "anomaly_type": "structural",
+    "python_code": "def transistor_centroid_center(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    if not nodes:\n        return True, 0.4, 'no nodes'\n    largest = max(nodes, key=lambda n: n.get('area', 0))\n    cx = largest.get('centroid', [0.5, 0.5])[0]\n    cy = largest.get('centroid', [0.5, 0.5])[1]\n    if not (0.20 <= cx <= 0.80):\n        return False, 0.92, f'component displaced horizontally: cx={cx:.3f}'\n    if not (0.10 <= cy <= 0.75):\n        return False, 0.92, f'component displaced vertically: cy={cy:.3f}'\n    return True, 0.88, f'centroid ok: ({cx:.3f},{cy:.3f})'"
+  },
+  {
+    "rule_name": "transistor_lead_region",
+    "description": "Lead structures must be present in lower image region.",
+    "anomaly_type": "density",
+    "python_code": "def transistor_lead_region(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    if not nodes:\n        return True, 0.4, 'no nodes'\n    lower = [n for n in nodes if n.get('centroid', [0,0])[1] > 0.50]\n    if not lower:\n        return False, 0.88, 'no component in lead region \u2014 cut_lead or misplaced'\n    if len(lower) >= 2:\n        xs = sorted([n.get('centroid', [0.5,0])[0] for n in lower])\n        spread = xs[-1] - xs[0]\n        if spread < 0.04:\n            return False, 0.85, f'leads too close: spread={spread:.3f}'\n        if spread > 0.65:\n            return False, 0.85, f'leads too far: spread={spread:.3f}'\n    return True, 0.85, f'lead region ok: {len(lower)} nodes'"
+  },
+  {
+    "rule_name": "transistor_body_area",
+    "description": "Transistor body area must be in expected range.",
+    "anomaly_type": "density",
+    "python_code": "def transistor_body_area(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    if not nodes:\n        return True, 0.4, 'no nodes'\n    total = sum(n.get('area', 0) for n in nodes)\n    if total < 0.04:\n        return False, 0.90, f'area too small: {total:.3f}'\n    if total > 0.70:\n        return False, 0.80, f'area too large: {total:.3f}'\n    return True, 0.88, f'area ok: {total:.3f}'"
+  },
+  {
+    "rule_name": "transistor_wrong_type",
+    "description": "Wrong component type: body color mean must match transistor dark metallic appearance.",
+    "anomaly_type": "logical",
+    "python_code": "def transistor_wrong_type(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    if not nodes:\n        return True, 0.4, 'no nodes'\n    largest = max(nodes, key=lambda n: n.get('area', 0))\n    c = largest.get('color_mean', [128, 128, 128])\n    brightness = (c[0] + c[1] + c[2]) / 3.0\n    r, g, b = c[0], c[1], c[2]\n    color_imbal = max(abs(r-g), abs(g-b), abs(r-b)) / max(max(c), 1.0)\n    # Transistors are typically dark metallic grey: low brightness, low saturation\n    if brightness > 180 and color_imbal < 0.15:\n        return False, 0.82, f'component too bright/wrong type: brightness={brightness:.1f}'\n    if color_imbal > 0.60:\n        return False, 0.80, f'component strongly coloured \u2014 possible wrong_type: imbal={color_imbal:.3f}'\n    return True, 0.82, f'color ok: brightness={brightness:.1f} imbal={color_imbal:.3f}'"
+  }
+]

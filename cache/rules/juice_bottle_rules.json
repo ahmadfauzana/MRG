@@ -1,0 +1,32 @@
+[
+  {
+    "rule_name": "check_bottle_present",
+    "description": "Verify a bottle component is detected.",
+    "anomaly_type": "structural",
+    "python_code": "def check_bottle_present(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    if not nodes:\n        return False, 0.80, 'no nodes detected'\n    return True, 0.85, f'{len(nodes)} components found'"
+  },
+  {
+    "rule_name": "check_label_present",
+    "description": "Bottle must have a visible label region. Missing label is an anomaly.",
+    "anomaly_type": "structural",
+    "python_code": "def check_label_present(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    if len(nodes) < 2:\n        return False, 0.72, f'expected bottle + label, only {len(nodes)} components'\n    return True, 0.80, f'multiple components found: {len(nodes)}'"
+  },
+  {
+    "rule_name": "check_liquid_color_dominance",
+    "description": "Bottle liquid should have a dominant color channel. Inconsistent or near-grey fill may indicate wrong liquid.",
+    "anomaly_type": "logical",
+    "python_code": "def check_liquid_color_dominance(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    if not nodes:\n        return True, 0.5, 'no nodes'\n    # Use the largest component as the bottle body\n    largest = max(nodes, key=lambda n: n.get('area', 0))\n    c = largest.get('color_mean', [128, 128, 128])\n    r, g, b = float(c[0]), float(c[1]), float(c[2])\n    total = r + g + b + 1e-6\n    # Find dominant channel ratio\n    dom_ratio = max(r, g, b) / (total / 3.0 + 1e-6)\n    # Completely grey/neutral fill (dom_ratio near 1.0) with low brightness may indicate mixed/wrong liquid\n    brightness = total / 3.0\n    # If the liquid is very dark and neutral: potential wrong-fill anomaly\n    if brightness < 40 and dom_ratio < 1.10:\n        return False, 0.75, f'very dark neutral fill: brightness={brightness:.1f}'\n    return True, 0.78, f'liquid color plausible: dom_ratio={dom_ratio:.2f} brightness={brightness:.1f}'"
+  },
+  {
+    "rule_name": "check_fill_level_uniformity",
+    "description": "Bottle should be consistently filled. Centroid at extreme vertical positions may indicate fill level anomaly.",
+    "anomaly_type": "structural",
+    "python_code": "def check_fill_level_uniformity(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    if not nodes:\n        return True, 0.5, 'no nodes'\n    largest = max(nodes, key=lambda n: n.get('area', 0))\n    cy = largest.get('centroid', [0.5, 0.5])[1]\n    # Bottle body centroid should be near vertical centre\n    if cy < 0.15 or cy > 0.85:\n        return False, 0.75, f'centroid at extreme vertical position: cy={cy:.3f}'\n    return True, 0.78, f'fill level ok: cy={cy:.3f}'"
+  },
+  {
+    "rule_name": "check_bottle_aspect_ratio",
+    "description": "Bottle should be vertically elongated. Unexpected AR may indicate wrong object or tipped bottle.",
+    "anomaly_type": "structural",
+    "python_code": "def check_bottle_aspect_ratio(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    if not nodes:\n        return True, 0.5, 'no nodes'\n    largest = max(nodes, key=lambda n: n.get('area', 0))\n    bbox = largest.get('bbox', [0, 0, 1, 1])\n    w = max(1e-6, bbox[2] - bbox[0])\n    h = max(1e-6, bbox[3] - bbox[1])\n    ar = h / w  # height / width for vertical elongation\n    if ar < 1.2:\n        return False, 0.78, f'bottle not vertically elongated: AR={ar:.2f}'\n    return True, 0.80, f'AR ok: {ar:.2f}'"
+  }
+]

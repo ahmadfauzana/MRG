@@ -1,0 +1,80 @@
+[
+  {
+    "rule_name": "check_nodes_present",
+    "description": "Verify at least one component is detected.",
+    "python_code": "def check_nodes_present(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    if not nodes:\n        return True, 0.5, 'no nodes detected'\n    node_count = len(nodes)\n    return True, 0.9, f'{node_count} nodes found'",
+    "anomaly_type": "structural"
+  },
+  {
+    "rule_name": "check_nodes_label",
+    "description": "Verify all nodes have a label.",
+    "python_code": "def check_nodes_label(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    if not nodes:\n        return True, 0.5, 'no nodes detected'\n    labels = [n['label'] for n in nodes]\n    if not all(labels):\n        return False, 0.1, 'not all nodes have a label'\n    return True, 0.9, 'all nodes have a label'",
+    "anomaly_type": "logical"
+  },
+  {
+    "rule_name": "check_nodes_area",
+    "description": "Verify all nodes have an area.",
+    "python_code": "def check_nodes_area(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    if not nodes:\n        return True, 0.5, 'no nodes detected'\n    areas = [n['area'] for n in nodes]\n    if not all(areas):\n        return False, 0.1, 'not all nodes have an area'\n    return True, 0.9, 'all nodes have an area'",
+    "anomaly_type": "logical"
+  },
+  {
+    "rule_name": "check_nodes_count",
+    "description": "Verify all nodes have a count.",
+    "python_code": "def check_nodes_count(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    if not nodes:\n        return True, 0.5, 'no nodes detected'\n    counts = [n['count'] for n in nodes]\n    if not all(counts):\n        return False, 0.1, 'not all nodes have a count'\n    return True, 0.9, 'all nodes have a count'",
+    "anomaly_type": "logical"
+  },
+  {
+    "rule_name": "check_nodes_orientation",
+    "description": "Verify all nodes have an orientation.",
+    "python_code": "def check_nodes_orientation(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    if not nodes:\n        return True, 0.5, 'no nodes detected'\n    orientations = [n['orientation'] for n in nodes]\n    if not all(orientations):\n        return False, 0.1, 'not all nodes have an orientation'\n    return True, 0.9, 'all nodes have an orientation'",
+    "anomaly_type": "logical"
+  },
+  {
+    "rule_name": "check_nodes_color_mean",
+    "description": "Verify all nodes have a color mean.",
+    "python_code": "def check_nodes_color_mean(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    if not nodes:\n        return True, 0.5, 'no nodes detected'\n    color_means = [n['color_mean'] for n in nodes]\n    if not all(color_means):\n        return False, 0.1, 'not all nodes have a color mean'\n    return True, 0.9, 'all nodes have a color mean'",
+    "anomaly_type": "logical"
+  },
+  {
+    "rule_name": "check_nodes_bbox",
+    "description": "Verify all nodes have a bounding box.",
+    "python_code": "def check_nodes_bbox(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    if not nodes:\n        return True, 0.5, 'no nodes detected'\n    bboxes = [n['bbox'] for n in nodes]\n    if not all(bboxes):\n        return False, 0.1, 'not all nodes have a bounding box'\n    return True, 0.9, 'all nodes have a bounding box'",
+    "anomaly_type": "logical"
+  },
+  {
+    "rule_name": "check_nodes_centroid",
+    "description": "Verify all nodes have a centroid.",
+    "python_code": "def check_nodes_centroid(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    if not nodes:\n        return True, 0.5, 'no nodes detected'\n    centroids = [n['centroid'] for n in nodes]\n    if not all(centroids):\n        return False, 0.1, 'not all nodes have a centroid'\n    return True, 0.9, 'all nodes have a centroid'",
+    "anomaly_type": "logical"
+  },
+  {
+    "rule_name": "check_edges_present",
+    "description": "Verify at least one edge is detected.",
+    "python_code": "def check_edges_present(scene_graph):\n    edges = scene_graph.get('edges', [])\n    if not edges:\n        return True, 0.5, 'no edges detected'\n    edge_count = len(edges)\n    return True, 0.9, f'{edge_count} edges found'",
+    "anomaly_type": "structural"
+  },
+  {
+    "rule_name": "check_edges_label",
+    "description": "Verify all edges have a label.",
+    "python_code": "def check_edges_label(scene_graph):\n    edges = scene_graph.get('edges', [])\n    if not edges:\n        return True, 0.5, 'no edges detected'\n    labels = [e['label'] for e in edges]\n    if not all(labels):\n        return False, 0.1, 'not all edges have a label'\n    return True, 0.9, 'all edges have a label'",
+    "anomaly_type": "logical"
+  },
+  {
+    "rule_name": "check_edges_distance",
+    "description": "Verify all edges have a distance.",
+    "python_code": "def check_edges_distance(scene_graph):\n    edges = scene_graph.get('edges', [])\n    if not edges:\n        return True, 0.5, 'no edges detected'\n    distances = [e['distance'] for e in edges]\n    if not all(distances):\n        return False, 0.1, 'not all edges have a distance'\n    return True, 0.9, 'all edges have a distance'",
+    "anomaly_type": "logical"
+  },
+  {
+    "rule_name": "check_edges_semantic_similarity",
+    "description": "Verify all edges have a semantic similarity.",
+    "python_code": "def check_edges_semantic_similarity(scene_graph):\n    edges = scene_graph.get('edges', [])\n    if not edges:\n        return True, 0.5, 'no edges detected'\n    similarities = [e['semantic_similarity'] for e in edges]\n    if not all(similarities):\n        return False, 0.1, 'not all edges have a semantic similarity'\n    return True, 0.9, 'all edges have a semantic similarity'",
+    "anomaly_type": "logical"
+  },
+  {
+    "rule_name": "check_nodes_pleomorphism",
+    "description": "Verify all nodes have uniform cell morphology and no pleomorphism.",
+    "python_code": "def check_nodes_pleomorphism(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    if not nodes:\n        return True, 0.5, 'no nodes detected'\n    labels = [n['label'] for n in nodes]\n    if len(set(labels)) > 1:\n        return False, 0.1, 'nodes have different labels'\n    areas = [n['area'] for n in nodes]\n    if not all(areas):\n        return False, 0.1, 'nodes have different areas'\n    return True, 0.9, 'nodes have uniform cell morphology and no pleomorphism'",
+    "anomaly_type": "logical"
+  }
+]

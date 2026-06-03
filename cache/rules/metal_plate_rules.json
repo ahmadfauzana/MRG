@@ -1,0 +1,38 @@
+[
+  {
+    "rule_name": "check_nodes_present",
+    "description": "Verify at least one component is detected.",
+    "python_code": "def check_nodes_present(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    if not nodes:\n        return True, 0.5, 'no nodes detected'\n    node_count = len(nodes)\n    return True, 0.9, f'{node_count} nodes found'",
+    "anomaly_type": "structural"
+  },
+  {
+    "rule_name": "check_metal_label",
+    "description": "Verify all nodes have a metal label.",
+    "python_code": "def check_metal_label(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    if not nodes:\n        return True, 0.5, 'no nodes detected'\n    _labels = [n['label'] for n in nodes]\n    return all(label == 'metal_plate' for label in _labels), 0.9, f'all nodes labeled as metal_plate: {_labels}'",
+    "anomaly_type": "logical"
+  },
+  {
+    "rule_name": "check_no_bending",
+    "description": "Verify no nodes have a bending label.",
+    "python_code": "def check_no_bending(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    if not nodes:\n        return True, 0.5, 'no nodes detected'\n    _labels = [n['label'] for n in nodes]\n    return not any(label == 'bending' for label in _labels), 0.8, f'no bending labels found: {_labels}'",
+    "anomaly_type": "logical"
+  },
+  {
+    "rule_name": "check_no_color_anomalies",
+    "description": "Verify no color anomalies.",
+    "python_code": "def check_no_color_anomalies(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    if not nodes:\n        return True, 0.5, 'no nodes detected'\n    _color_means = [n['color_mean'] for n in nodes]\n    return all(np.all(np.isclose(mean, [128, 128, 128], atol=20)) for mean in _color_means), 0.8, f'all color means are close to [128, 128, 128]: {_color_means}'",
+    "anomaly_type": "density"
+  },
+  {
+    "rule_name": "check_no_contamination",
+    "description": "Verify no nodes have a contamination label.",
+    "python_code": "def check_no_contamination(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    if not nodes:\n        return True, 0.5, 'no nodes detected'\n    _labels = [n['label'] for n in nodes]\n    return not any(label == 'contamination' for label in _labels), 0.8, f'no contamination labels found: {_labels}'",
+    "anomaly_type": "logical"
+  },
+  {
+    "rule_name": "check_no_scratches",
+    "description": "Verify no nodes have a scratch label.",
+    "python_code": "def check_no_scratches(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    if not nodes:\n        return True, 0.5, 'no nodes detected'\n    _labels = [n['label'] for n in nodes]\n    return not any(label == 'scratch' for label in _labels), 0.8, f'no scratch labels found: {_labels}'",
+    "anomaly_type": "logical"
+  }
+]

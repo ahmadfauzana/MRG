@@ -1,0 +1,20 @@
+[
+  {
+    "rule_name": "capsule_area_squeeze",
+    "description": "Capsule area must not drop (squeeze defect).",
+    "anomaly_type": "density",
+    "python_code": "def capsule_area_squeeze(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    if not nodes:\n        return True, 0.4, 'no nodes'\n    total = sum(n.get('area', 0) for n in nodes)\n    if total < 0.18:\n        return False, 0.83, f'area too small: {total:.3f} (squeeze?)'\n    return True, 0.83, f'area ok: {total:.3f}'"
+  },
+  {
+    "rule_name": "capsule_elongation",
+    "description": "Capsule must be elongated; deformation reduces AR.",
+    "anomaly_type": "structural",
+    "python_code": "def capsule_elongation(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    if not nodes:\n        return True, 0.4, 'no nodes'\n    largest = max(nodes, key=lambda n: n.get('area', 0))\n    bbox = largest.get('bbox', [0,0,1,1])\n    w = max(1e-6, bbox[2]-bbox[0])\n    h = max(1e-6, bbox[3]-bbox[1])\n    ar = max(w,h)/min(w,h)\n    if ar < 1.5:\n        return False, 0.80, f'not elongated: AR={ar:.2f}'\n    return True, 0.80, f'AR ok: {ar:.2f}'"
+  },
+  {
+    "rule_name": "capsule_fill_ratio",
+    "description": "Capsule fill ratio checks convexity; poke/crack reduces it.",
+    "anomaly_type": "structural",
+    "python_code": "def capsule_fill_ratio(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    if not nodes:\n        return True, 0.4, 'no nodes'\n    largest = max(nodes, key=lambda n: n.get('area', 0))\n    area = largest.get('area', 0)\n    bbox = largest.get('bbox', [0,0,1,1])\n    bbox_a = max(1e-8, (bbox[2]-bbox[0])*(bbox[3]-bbox[1]))\n    fill = area / bbox_a\n    if fill < 0.38:\n        return False, 0.80, f'low fill: {fill:.3f}'\n    return True, 0.78, f'fill ok: {fill:.3f}'"
+  }
+]

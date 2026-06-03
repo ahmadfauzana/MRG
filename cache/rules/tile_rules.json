@@ -1,0 +1,8 @@
+[
+  {
+    "rule_name": "tile_coverage",
+    "description": "Tile must cover most of the image.",
+    "anomaly_type": "density",
+    "python_code": "def tile_coverage(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    if not nodes:\n        return True, 0.4, 'no nodes'\n    total = sum(n.get('area', 0) for n in nodes)\n    if total < 0.40:\n        return False, 0.78, f'low tile coverage: {total:.3f}'\n    return True, 0.80, f'coverage ok: {total:.3f}'"
+  }
+]

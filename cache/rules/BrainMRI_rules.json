@@ -1,0 +1,8 @@
+[
+  {
+    "rule_name": "brain_mri_normal_slice",
+    "description": "Checks if the brain MRI slice is normal without any lesions, tumors, or focal abnormalities.",
+    "python_code": "def brain_mri_normal_slice(scene_graph):\n    # Check if there are any nodes in the scene_graph\n    if not scene_graph['nodes']:\n        return True, 0.9, 'no data'\n    \n    # Check if the brain slice is a normal slice\n    if not is_brain_slice(scene_graph):\n        return False, 0.1, 'not a brain MRI slice'\n    \n    # Check for any anomalies in the brain slice\n    if has_anomaly(scene_graph):\n        return False, 0.1, 'anomaly detected'\n    \n    return True, 0.9, 'normal brain MRI slice'\n",
+    "anomaly_type": "structural"
+  }
+]

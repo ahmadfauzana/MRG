@@ -1,0 +1,8 @@
+[
+  {
+    "rule_name": "carpet_coverage",
+    "description": "Carpet texture should fill most of the image.",
+    "anomaly_type": "density",
+    "python_code": "def carpet_coverage(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    if not nodes:\n        return True, 0.4, 'no nodes'\n    total = sum(n.get('area', 0) for n in nodes)\n    if total < 0.35:\n        return False, 0.75, f'carpet coverage low: {total:.3f}'\n    return True, 0.78, f'coverage ok: {total:.3f}'"
+  }
+]

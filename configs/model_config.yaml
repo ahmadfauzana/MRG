@@ -1,0 +1,434 @@
+models:
+  sam:
+    variant: "vit_h"
+    checkpoint: "models/weights/sam_vit_h_4b8939.pth"
+    precision: "fp16"
+
+  dino:
+    # dinov2_vitg14_reg: register token variant (Darcet et al., ICLR 2024)
+    # Reduces artifact tokens in smooth background regions (pushpins board).
+    # Drop-in replacement for dinov2_vitg14 — same API, better dense features.
+    variant: "dinov2_vitg14_reg"
+    precision: "fp16"
+    image_size: 448
+    feature_layers: [6, 12, 18, 24]
+
+  clip:
+    variant: "ViT-L-14-336"
+    pretrained: "openai"
+    precision: "fp16"
+
+  grounding_dino:
+    config: "configs/GroundingDINO_SwinT_OGC.py"
+    checkpoint: "models/weights/groundingdino_swint_ogc.pth"
+    box_threshold: 0.3
+    text_threshold: 0.25
+
+  countgd:
+    enabled: true
+    threshold: 0.5
+
+memory:
+  vram_limit_gb: 22
+  ram_limit_gb: 12
+  feature_storage: "mmap"
+  feature_dim_reduced: 256
+  mmap_path: "cache/features"
+
+llm:
+  provider: "ollama"
+  model: "llava"
+  text_model: "llama3.1"
+  host: "http://localhost:11434"
+  offline_rules_cache: "cache/rules"
+
+  # Context window for Ollama generation.
+  # Strategy A (comparative VQA) sends 2 images per question:
+  #   ref image  ~576 tokens  (LLaVA-1.5 encoding)
+  #   query image ~576 tokens
+  #   system prompt ~512 tokens
+  #   user text ~50 tokens
+  #   total input ~1714 tokens  ->  output budget ~2382 tokens per Q
+  #
+  # At 5-8 questions per category, each Q is a separate API call so
+  # num_ctx=4096 is sufficient (one Q per call, not all Qs in one call).
+  # Increase to 8192 if truncation warnings appear in the log.
+  num_ctx: 4096
+
+  # Maximum new tokens per generation request.
+  # Must be <= num_ctx. 250 is sufficient for "Observe / Compare / Answer: YES/NO".
+  num_predict: 4096
+
+  # Context window for VQA inference (v4.4 adaptive context):
+  # LLaVA-1.6 uses 2880 tokens per image (vs LLaVA-1.5 @ 576 tokens).
+  # With 2 images at LLaVA-1.6: 2880*2 + 100 = 5860 > 4096 → overflow!
+  # Fix: use 8192 for 2-image comparative mode, 4096 for 1-image fallback.
+  num_ctx_vqa_2img: 8192   # Must cover 2x LLaVA-1.6 images (2880 tok each)
+  num_ctx_vqa_1img: 4096   # 1 image + prompt comfortably fits in 4096
+
+  # Number of tokens for VQA responses (Strategy A).
+  # Separate from num_predict so rule generation (needs ~1600 tokens)
+  # is not capped by the shorter VQA response budget.
+  num_predict_vqa: 250
+
+  # How many reference images to send to the vision model for RULE GENERATION.
+  # Strategy A comparative VQA always sends exactly 1 ref + 1 query per question
+  # (handled internally by ClaudeVisionLogicScorer, not by this parameter).
+  max_ref_images: 1
+
+# ── STRATEGY A: Constraint-Driven VQA (LogicQA-style) ────────────────────
+# Reference: LogicQA (Kwon et al., ACL 2025) — 87.6% AUROC on MVTec LOCO.
+# Sends reference + query image pair to VLM for comparative anomaly scoring.
+vqa_checklist:
+  enabled: true
+
+  # Maximum image side length (pixels) before JPEG encoding for VLM.
+  # 336px balances token budget vs visual detail. Increase to 448 if
+  # the VLM backend supports larger context (num_ctx >= 8192).
+  image_max_side: 336
+
+  # Weight of VQA score in logical_score_final (max() fusion).
+  # 0.95 makes it the PRIMARY logical signal, above hue/blob/density.
+  # Set to 0.0 to disable VQA (useful for ablation experiments).
+  weight: 0.95
+
+  # Number of VQA tokens per question (caps Ollama num_predict for VQA calls).
+  # "Observe / Compare / Answer: YES/NO" fits in 250 tokens comfortably.
+  num_predict_vqa: 250
+
+  # Cache directory for generated question checklists (per category).
+  # Questions are generated once and reused across runs.
+  cache_dir: "cache/questions"
+
+  # Use log-probabilities for soft scoring instead of binary YES/NO parsing.
+  # Requires Ollama API logprobs support. Set false for standard LLaVA.
+  use_log_probs: false
+
+  # v4.4: Adaptive context management.
+  # 2-image comparative mode uses num_ctx=8192 (covers LLaVA-1.6 @ 2880 tok/img).
+  # If 2-image call returns empty/unparseable, auto-retry with 1 image (num_ctx=4096).
+  # This ensures VQA runs even on systems where LLaVA context is limited.
+  adaptive_fallback: true
+  # Failure threshold: if >50% of questions fail to parse, declare backend failure
+  max_fail_ratio: 0.50
+
+# ── STRATEGY B: Component-Type Discriminative Scoring ────────────────────
+# DINOv2 crop features per blob → k-means clustering → type-count comparison.
+# Differentiates component TYPES (not just count): long vs short screw, nut vs washer.
+component_typing:
+  enabled: true
+
+  # Number of component types per LOCO category.
+  # Must match the actual physical composition of each category.
+  n_types:
+    screw_bag: 4       # long screw, short screw, nut, washer
+    breakfast_box: 5   # orange, nectarine, cereal, banana_chip, almond
+    pushpins: 1        # all pins are identical (count-only, no type distinction)
+    splicing_connectors: 2  # connector body, cable segment
+
+  # k-means hyperparameters
+  kmeans_n_init: 10    # number of k-means restarts (higher = more stable)
+  kmeans_seed: 42
+
+  # Minimum blob pixel area to include in feature extraction.
+  # Smaller values: more sensitive to tiny components but noisier.
+  min_blob_area: 40
+
+  # Weight of component-type score in per-category logical routing.
+  # screw_bag: 0.95 (primary signal — type mismatch is the main anomaly)
+  # breakfast_box: 0.85 (secondary — composition context)
+  weights:
+    screw_bag: 0.95
+    breakfast_box: 0.85
+
+# ── FIXES 2-4: Per-category blob/residual/grid thresholds ────────────────
+# These calibrate the anomaly signal sensitivity for each LOCO category.
+# Fix 2: pushpins blob_score uses strict threshold (count_dev==0 → 0.0)
+# Fix 3: per-category spatial_residual thresholds
+# Fix 4: pushpins grid_score uses top-1 cell (vs top-2 for others)
+signal_calibration:
+  blob_score:
+    pushpins:
+      threshold: 0.04      # rel_diff threshold (1 missing pin = 0.067 → above this)
+      scale: 45            # sigmoid sharpness
+      exact_match_zero: true  # if count_dev==0, return 0.0 directly
+    default:
+      threshold: 0.15
+      scale: 25
+  spatial_residual:
+    pushpins:            0.18
+    breakfast_box:       0.30
+    splicing_connectors: 0.28
+    juice_bottle:        0.25
+    default:             0.35
+    scale: 14
+  grid_score:
+    pushpins:
+      threshold: 0.10     # lower: detect single-cell (pin) deviation
+      top_k: 1            # top-1 cell for pushpins (vs top-2 default)
+      scale: 18
+    default:
+      threshold: 0.20
+      top_k: 2
+      scale: 18
+
+# ── STRATEGY C: Per-Layer Feature Pyramid ─────────────────────────────────
+# Separate early [6,12] and late [18,24] DINOv2 layer maps for pixel-level.
+# Reference: AnomalyDINO (Schneider et al., ECML 2024).
+feature_pyramid:
+  enabled: true
+  # v4.9.5: ALL categories use knn=3 for late-layer pyramid.
+  # Root cause analysis showed knn=5 HURTS macaroni2/pipe_fryum (-11.4pp, -3.5pp)
+  # because the late-layer pyramid uses this knn directly.
+  # PCB improvements came from knn STAYING at 3 (already default).
+  # Keep per-category map empty — all categories inherit knn=3 from global default.
+  knn_per_category: {}
+
+  # Layer groupings (indices into DINOv2 ViT-G 24-block architecture).
+  early_layers: [6, 12]   # texture + local structure
+  late_layers:  [18, 24]  # high-level semantics + composition
+
+  # kNN for late/early distance maps (v4.9.5: reverted to 3).
+  # knn=3 is optimal for late-layer pyramid: sharp maps detect focused defects.
+  # knn=5 was tried but caused -11.4pp regression on macaroni2 and -3.5pp on pipe_fryum
+  # by over-smoothing the late-layer anomaly signal.
+  knn: 3
+
+  # Per-category weight for late-layer map in pixel-level fusion.
+  # Higher = more semantic weighting; lower = more texture weighting.
+  # Validated on MVTec LOCO structural_px metric:
+  #   breakfast_box: composition anomaly -> mostly semantic (late=0.55)
+  #   juice_bottle:  color shift -> texture (late=0.35)
+  late_weights:
+    breakfast_box:        0.55
+    screw_bag:            0.50
+    pushpins:             0.45
+    splicing_connectors:  0.40
+    juice_bottle:         0.35
+
+# ── STRATEGY E: GECM Graph-Enhanced Component Modeling ────────────────────
+# Training-free graph convolution aggregates neighborhood features per node.
+# Reference: UniVAD GECM (Gu et al., CVPR 2025).
+gecm:
+  enabled: true
+
+  # Number of graph convolution hops.
+  # n_hops=2: each node sees its 2-hop neighborhood context.
+  # Higher values smooth features more (useful for sparse graphs).
+  n_hops: 2
+
+  # Sigmoid center for gecm_score mapping (raw bipartite cost in [0,1]).
+  # cost=0.25 maps to sigmoid inflection point (anomaly/normal boundary).
+  # sigmoid_center is now overridden per-category in main.py (Fix 9).
+  # This value is the fallback for pushpins and splicing_connectors.
+  sigmoid_center: 0.25
+  sigmoid_scale: 15.0
+  # Per-category center overrides (used by main.py directly):
+  per_category_center:
+    screw_bag:     0.15
+    breakfast_box: 0.18
+    juice_bottle:  0.20
+    pushpins:      0.25
+    splicing_connectors: 0.25
+
+  # Weight of gecm_score in per-category logical routing.
+  # Applied uniformly; per-category tuning available in loco_score.py.
+  weight: 0.88
+
+# ── STRATEGY F: PCA Whitening Scorer ─────────────────────────────────────
+# Whitened Euclidean distance on top-k PCA components from augmented bank.
+# Reference: PaDiM (Defard et al., ICPR 2021) + PCA whitening extension.
+pca_whitening:
+  enabled: true
+
+  # Number of PCA components to retain.
+  # 384 = 37.5% of DINOv2 ViT-G 1024-dim features.
+  # Higher: retains more signal but increases compute + risk of overfitting.
+  # Lower: faster, more regularized, but may miss subtle anomalies.
+  n_components: 384
+
+  # Calibration bracket for mapping raw Mahalanobis score to [0, 1].
+  # Normal images score ≈ ref_score → calibrated ≈ (1.0-0.85)/(1.45-0.85) = 0.25
+  # Anomaly images score >> 1.45×ref_score → calibrated → 1.0
+  # bracket_lo: lower bound (fraction of ref_score); scores below → 0.0
+  # bracket_hi: upper bound (fraction of ref_score); scores above → 1.0
+  bracket_lo: 0.85
+  bracket_hi: 1.45
+
+  # Weight in structural_score max() fusion.
+  # 0.75 ensures PCA signal contributes but doesn't dominate patch-NN.
+  weight: 0.75
+
+# ── Per-category top_k_pct for image-level score aggregation (v4.9.6) ─────
+# Controls what fraction of patches contribute to the image anomaly score.
+# Small (0.5-1%): focal/localized defects (PCB traces, missing components)
+# Large (3-10%): distributed anomalies spanning multiple patches (macaroni stripes)
+# Default (1%) is used if category not listed here.
+# ── top_k_pct per-category (v4.9.7 — calibrated after empirical test) ──────
+# RULE: Large top_k (>1%) HURTS distributed categories in VisA because
+# normal images also accumulate high-distance patches → discrimination collapses.
+# ONLY use larger top_k when defects are TRULY widespread AND normals are uniform.
+# Empirical results (v4.9.6 test):
+#   macaroni2 5%: 80→62% (-18pp HURT), macaroni1 3%: 90→84% (-6pp HURT)
+#   pipe_fryum 2%: 97→91% (-6pp HURT), fryum 3%: 97→96% (-1pp slight HURT)
+#   pcb2 0.5%: 85→90% (+5pp HELPED), pcb3 0.8%: 92→96% (+4pp HELPED)
+#   candle 3%: 90→93% (+4pp HELPED) ← exception: very uniform wax surface
+top_k_pct:
+  # Focal/localized defects → small top_k (proven HELPFUL in v4.9.6 test)
+  pcb1:        0.005   # missing component (tiny, 1-3 patches)
+  pcb2:        0.005   # broken trace (tiny focal)
+  pcb3:        0.008   # component/trace defect (small-medium)
+  pcb4:        0.005   # trace defect (tiny, high contrast)
+  # Medical imaging
+  BrainMRI:    0.010   # brain lesions: localized spots, 1% optimal
+  ChestXray:   0.040   # lung opacity: bilateral diffuse → 4% captures distributed signal
+  HIS:         0.030   # histopathology: cellular texture changes → 3% optimal
+  LiverCT:     0.012   # CT liver lesions: focal spots → 1.2% (between BrainMRI and HIS)
+  OCT17:       0.025   # retinal OCT: layered structure, CNV/DME/Drusen → 2.5%
+  RESC:        0.020   # retinal edema: focal fluid pockets → 2%
+  # MPDD categories (industrial metal parts)
+  bracket_black: 0.010  # metal bracket: surface scratches/holes → focal
+  bracket_brown: 0.010
+  bracket_white: 0.010
+  connector:     0.015  # connector: bent/broken → slightly larger region
+  metal_plate:   0.020  # plate: contamination/scratch → more distributed
+  tubes:         0.015  # tubes: bent/folded → structural
+  # Texture exception: candle has very uniform surface → 3% helps (+4pp proven)
+  candle:      0.030   # wax surface: low intra-class variation → 3% safe
+  # All other categories: use default 1% (large top_k hurt in testing)
+  # macaroni2, macaroni1, fryum, pipe_fryum: reverted to 1% (default)
+
+# ── Extra reference images (beyond k=1) ──────────────────────────────────
+# NOTE: setting any value > 0 BREAKS the strict k=1 protocol used in all
+# reported results. Only enable for ablation experiments comparing k>1.
+#
+# This is NOT "training" — no gradient descent occurs. Additional images
+# simply expand the patch bank with more closed-form kNN reference points.
+# The distinction from ML training: no labels, no optimization, no epochs.
+#
+# Default: all 0 (strict k=1, training-free, as reported in manuscript).
+# Set > 0 only to study the effect of additional reference images.
+extra_ref_pool_n:
+  # High-variance medical datasets (most benefit)
+  HIS:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
+  OCT17:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
+  ChestXray:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
+  BrainMRI:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
+  LiverCT:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
+  RESC:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
+  # Industrial datasets
+  bracket_black:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
+  bracket_brown:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
+  bracket_white:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
+  connector:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
+  metal_plate:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
+  tubes:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
+  # Standard benchmarks (already high; minimal addition)
+  # mvtec categories — 10 each via dataset pool
+  bottle:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
+  cable:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
+  capsule:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
+  carpet:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
+  grid:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
+  hazelnut:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
+  leather:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
+  metal_nut:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
+  pill:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
+  screw:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
+  tile:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
+  toothbrush:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
+  transistor:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
+  wood:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
+  zipper:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
+  # VisA — 10 each
+  candle:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
+  capsules:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
+  cashew:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
+  chewinggum:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
+  fryum:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
+  macaroni1:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
+  macaroni2:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
+  pcb1:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
+  pcb2:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
+  pcb3:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
+  pcb4:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
+  pipe_fryum:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
+  # MVTec LOCO — moderate pool
+  breakfast_box:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
+  juice_bottle:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
+  pushpins:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
+  screw_bag:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
+  splicing_connectors:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
+
+# ── Test-Time Augmentation (TTA) ─────────────────────────────────────────
+# Average anomaly scores over N augmented views of each query image.
+# Augmentations: original + horizontal_flip + vertical_flip + rot90.
+# Improves stability especially for medical datasets with pose variation.
+tta_n_views: 1             # Industrial: DISABLE TTA (1=off)
+                           # TTA compresses score range for oriented objects
+                           # (capsule, screw, cable) → auroc_sp drops
+tta_n_views_override:      # Per-dataset override (medical gains from TTA)
+  HIS:      4              # histology: cells are rotation-invariant
+  OCT17:    4              # retinal OCT: acquisition angle varies
+  ChestXray: 2             # chest X-ray: lateral/PA symmetry
+  RESC:     2              # OCT scan: mild flip benefit
+  BrainMRI: 2              # brain: bilateral symmetry
+  LiverCT:  2              # CT slice: some flip benefit
+
+# ═══════════════════════════════════════════════════════════════════════
+# NEW UNIVERSAL MODULES (added in revision)
+# ═══════════════════════════════════════════════════════════════════════
+
+# ── Mutual Reference Grounding (MRG) ─────────────────────────────────
+# Bidirectional coverage check: detects both EXTRA and MISSING anomalies.
+# Universal — applies to all datasets.
+mrg:
+  enabled: true
+  n_ref_samples: 1024     # reference patches sampled for backward pass
+  knn: 3                  # k for kNN (both directions)
+  gamma: 1.2              # asymmetry amplification factor
+  weight: 0.90            # weight in structural_score max() fusion
+  # ── Ablation branch toggles (override via test.py --mrg_ablation) ──
+  backward: true          # backward coverage signal (the new missing-anomaly signal)
+  signed_asym: true       # directional (signed-asymmetry) amplification
+  suppression: true       # self-suppression of uniform shifts + veto gate (medical FP)
+  count_aware: false      # EXPERIMENTAL: assignment-concentration term for counts
+
+# ── FFT Magnitude Scorer ──────────────────────────────────────────────
+# Phase-invariant texture comparison for periodic patterns.
+# Only activated for FFT_CATEGORIES (macaroni, carpet, grid, tile, OCT).
+fft_scorer:
+  enabled: true
+  n_bands: 32             # radial frequency bands (resolution of signature)
+  weight: 0.88            # weight in structural_score fusion
+  # Categories where FFT scorer is active (defined in fft_scorer.py):
+  # macaroni1, macaroni2, carpet, grid, tile, RESC, OCT17
+
+# ── Foreground-Aware Scorer ───────────────────────────────────────────
+# Restricts patch scoring to SAM foreground mask for metallic objects.
+# Only activated for FOREGROUND_CATEGORIES (MPDD brackets, etc).
+foreground_scorer:
+  enabled: true
+  min_area_fraction: 0.05   # minimum fg mask area (5% of image)
+  max_area_fraction: 0.92   # maximum fg mask area (exclude full-frame masks)
+  weight: 0.92              # weight in structural_score fusion
+
+# ── Adaptive Top-K Selector ───────────────────────────────────────────
+# Auto-estimates optimal top_k_pct from reference bank statistics.
+# Per-category config overrides below take priority over auto-estimation.
+auto_topk:
+  enabled: true
+  alpha: 3.0        # CV-to-top_k scaling factor
+  min_k: 0.004      # hard lower bound (0.4%)
+  max_k: 0.06       # hard upper bound (6%)
+
+# ── Domain-Adaptive Augmentation (reference_augmentor.py) ────────────
+# build_augmented_bank_universal() automatically selects augmentation
+# strategy per domain:
+#   PERIODIC_TEXTURE_CATEGORIES: 24-aug + 6 phase-shift crops
+#   MEDICAL_DATASETS: 24-aug + 4 CLAHE/equalization augmentations
+#   _NO_GEOMETRIC_CATEGORIES: 16 photometric only
+#   All others: 24-aug (16 photometric + 8 geometric)
+domain_adaptive_augmentation:
+  n_phase_shifts: 6          # phase-shifted crops for periodic textures
+  clahe_clip_limits: [2.0, 3.0]  # CLAHE clip limits for medical

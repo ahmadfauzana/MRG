@@ -1,0 +1,14 @@
+[
+  {
+    "rule_name": "zipper_elongation",
+    "description": "Zipper must be elongated (AR > 2.0).",
+    "anomaly_type": "structural",
+    "python_code": "def zipper_elongation(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    if not nodes:\n        return True, 0.4, 'no nodes'\n    largest = max(nodes, key=lambda n: n.get('area', 0))\n    bbox = largest.get('bbox', [0,0,1,1])\n    w = max(1e-6, bbox[2]-bbox[0])\n    h = max(1e-6, bbox[3]-bbox[1])\n    ar = max(w,h)/min(w,h)\n    if ar < 2.0:\n        return False, 0.80, f'not elongated: AR={ar:.2f}'\n    return True, 0.80, f'AR ok: {ar:.2f}'"
+  },
+  {
+    "rule_name": "zipper_node_count",
+    "description": "Zipper should produce multiple tooth/segment nodes.",
+    "anomaly_type": "density",
+    "python_code": "def zipper_node_count(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    n = len(nodes)\n    if n == 0:\n        return True, 0.4, 'no nodes'\n    edges = scene_graph.get('edges', [])\n    if n >= 3 and len(edges) == 0:\n        return False, 0.72, f'zipper segments not connected: {n} nodes, 0 edges'\n    return True, 0.72, f'node count ok: {n}'"
+  }
+]

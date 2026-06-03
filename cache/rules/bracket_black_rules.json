@@ -1,0 +1,32 @@
+[
+  {
+    "rule_name": "check_nodes_present",
+    "description": "Verify at least one component is detected.",
+    "python_code": "def check_nodes_present(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    if not nodes:\n        return True, 0.5, 'no nodes detected'\n    node_count = len(nodes)\n    return True, 0.9, f'{node_count} nodes found'",
+    "anomaly_type": "structural"
+  },
+  {
+    "rule_name": "check_nodes_label",
+    "description": "Verify all nodes are labeled as 'bracket'.",
+    "python_code": "def check_nodes_label(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    if not nodes:\n        return True, 0.5, 'no nodes detected'\n    _labels = [n['label'] for n in nodes]\n    if set(_labels) == {'bracket'}:\n        return True, 0.9, 'all nodes labeled as bracket'\n    return False, 0.1, 'nodes not labeled as bracket'",
+    "anomaly_type": "logical"
+  },
+  {
+    "rule_name": "check_nodes_color",
+    "description": "Verify all nodes have a color mean with a black color.",
+    "python_code": "def check_nodes_color(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    if not nodes:\n        return True, 0.5, 'no nodes detected'\n    _colors = [n['color_mean'] for n in nodes]\n    if all(np.all(np.isclose(c, [0, 0, 0], atol=10)) for c in _colors):\n        return True, 0.9, 'all nodes have black color'\n    return False, 0.1, 'nodes do not have black color'",
+    "anomaly_type": "logical"
+  },
+  {
+    "rule_name": "check_nodes_area",
+    "description": "Verify all nodes have an area greater than 0.1.",
+    "python_code": "def check_nodes_area(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    if not nodes:\n        return True, 0.5, 'no nodes detected'\n    _areas = [n['area'] for n in nodes]\n    if all(a > 0.1 for a in _areas):\n        return True, 0.9, 'all nodes have area greater than 0.1'\n    return False, 0.1, 'nodes do not have area greater than 0.1'",
+    "anomaly_type": "logical"
+  },
+  {
+    "rule_name": "check_edges_absent",
+    "description": "Verify no edges are present.",
+    "python_code": "def check_edges_absent(scene_graph):\n    edges = scene_graph.get('edges', [])\n    if not edges:\n        return True, 0.5, 'no edges detected'\n    return False, 0.1, 'edges present'",
+    "anomaly_type": "structural"
+  }
+]

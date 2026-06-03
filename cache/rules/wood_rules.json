@@ -1,0 +1,8 @@
+[
+  {
+    "rule_name": "wood_brightness_range",
+    "description": "Wood brightness variation should be moderate.",
+    "anomaly_type": "density",
+    "python_code": "def wood_brightness_range(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    if len(nodes) < 2:\n        return True, 0.6, 'single region'\n    bs = [(n.get('color_mean',[128,128,128])[0]+n.get('color_mean',[128,128,128])[1]+n.get('color_mean',[128,128,128])[2])/3.0 for n in nodes]\n    br = max(bs) - min(bs)\n    if br > 100:\n        return False, 0.78, f'high brightness range: {br:.1f}'\n    return True, 0.78, f'brightness range ok: {br:.1f}'"
+  }
+]

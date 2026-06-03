@@ -1,0 +1,20 @@
+[
+  {
+    "rule_name": "pill_area_range",
+    "description": "Pill area must be in expected range.",
+    "anomaly_type": "density",
+    "python_code": "def pill_area_range(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    if not nodes:\n        return True, 0.4, 'no nodes'\n    total = sum(n.get('area', 0) for n in nodes)\n    if total < 0.06:\n        return False, 0.82, f'area too small: {total:.3f}'\n    if total > 0.68:\n        return False, 0.78, f'area too large: {total:.3f}'\n    return True, 0.82, f'area ok: {total:.3f}'"
+  },
+  {
+    "rule_name": "pill_color_balance",
+    "description": "Pill color channel imbalance indicates contamination/color defect or wrong pill type.",
+    "anomaly_type": "logical",
+    "python_code": "def pill_color_balance(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    if not nodes:\n        return True, 0.4, 'no nodes'\n    largest = max(nodes, key=lambda n: n.get('area', 0))\n    c = largest.get('color_mean', [128, 128, 128])\n    r, g, b = float(c[0]), float(c[1]), float(c[2])\n    mx = max(r, g, b); mn = min(r, g, b)\n    imbal = (mx - mn) / max(mx, 1.0)\n    brightness = (r + g + b) / 3.0\n    # Tightened: imbalance > 0.55 (was 0.75) catches more colour anomalies\n    # Additional check: if dominant channel ratio is extreme\n    dominant_ratio = mx / (sum([r, g, b]) / 3.0 + 1e-6)\n    if imbal > 0.55 and brightness > 100:\n        return False, 0.82, f'color imbalance: {imbal:.3f}'\n    if dominant_ratio > 1.60:\n        return False, 0.80, f'dominant channel too strong: ratio={dominant_ratio:.3f}'\n    return True, 0.80, f'color ok: imbal={imbal:.3f}'"
+  },
+  {
+    "rule_name": "pill_single_component",
+    "description": "Pill scene should have a dominant single component; extra large components may indicate wrong_pill or combined tablets.",
+    "anomaly_type": "density",
+    "python_code": "def pill_single_component(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    if not nodes:\n        return True, 0.4, 'no nodes'\n    areas = sorted([n.get('area', 0) for n in nodes], reverse=True)\n    if len(areas) >= 2:\n        # Ratio of second-largest to largest area\n        ratio = areas[1] / max(areas[0], 1e-6)\n        if ratio > 0.45:\n            return False, 0.78, f'multiple similarly-sized components: ratio={ratio:.3f}'\n    return True, 0.78, f'single component ok'"
+  }
+]

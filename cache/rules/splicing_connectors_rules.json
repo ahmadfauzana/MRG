@@ -1,0 +1,26 @@
+[
+  {
+    "rule_name": "check_two_connectors",
+    "description": "Exactly two connector components should be present (left and right).",
+    "anomaly_type": "structural",
+    "python_code": "def check_two_connectors(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    if not nodes:\n        return False, 0.85, 'no components detected'\n    n = len(nodes)\n    if n < 2:\n        return False, 0.85, f'too few components: {n} — expected 2 connectors + cable'\n    return True, 0.82, f'{n} components found'"
+  },
+  {
+    "rule_name": "check_cable_present",
+    "description": "A connecting cable must be present between the two connectors.",
+    "anomaly_type": "structural",
+    "python_code": "def check_cable_present(scene_graph):\n    edges = scene_graph.get('edges', [])\n    nodes = scene_graph.get('nodes', [])\n    if not nodes:\n        return True, 0.5, 'no nodes'\n    # Cable presence heuristic: if there are edges with non-zero distance,\n    # components are spatially separated (connected by cable)\n    if not edges:\n        return True, 0.6, 'no edge data'\n    edge_dists = [e.get('distance', 0) for e in edges]\n    max_dist = max(edge_dists) if edge_dists else 0\n    if max_dist < 0.05:\n        return False, 0.78, f'components too close — cable may be missing: max_dist={max_dist:.3f}'\n    return True, 0.80, f'spatial separation ok: max_dist={max_dist:.3f}'"
+  },
+  {
+    "rule_name": "check_bilateral_symmetry",
+    "description": "Two connectors should be roughly symmetric (similar areas, opposite positions).",
+    "anomaly_type": "structural",
+    "python_code": "def check_bilateral_symmetry(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    if len(nodes) < 2:\n        return True, 0.5, 'not enough nodes'\n    # Sort by x-centroid: left vs right connector\n    sorted_nodes = sorted(nodes, key=lambda n: n.get('centroid', [0.5, 0.5])[0])\n    left = sorted_nodes[0]\n    right = sorted_nodes[-1]\n    # Area symmetry\n    a_left = left.get('area', 0)\n    a_right = right.get('area', 0)\n    max_a = max(a_left, a_right)\n    min_a = min(a_left, a_right)\n    area_ratio = min_a / max(max_a, 1e-6)\n    if area_ratio < 0.30:\n        return False, 0.80, f'connectors asymmetric in area: ratio={area_ratio:.3f}'\n    # Horizontal symmetry: should be at roughly equal distances from centre\n    cx_left  = left.get('centroid', [0.5, 0.5])[0]\n    cx_right = right.get('centroid', [0.5, 0.5])[0]\n    spread = cx_right - cx_left\n    if spread < 0.15:\n        return False, 0.78, f'connectors too close horizontally: spread={spread:.3f}'\n    return True, 0.80, f'symmetry ok: area_ratio={area_ratio:.2f} spread={spread:.2f}'"
+  },
+  {
+    "rule_name": "check_color_consistency",
+    "description": "Two connectors should have similar colour. Different colours indicate wrong connector type or mismatched pair.",
+    "anomaly_type": "logical",
+    "python_code": "def check_color_consistency(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    if len(nodes) < 2:\n        return True, 0.5, 'not enough nodes'\n    sorted_nodes = sorted(nodes, key=lambda n: n.get('area', 0), reverse=True)\n    c1 = sorted_nodes[0].get('color_mean', [128, 128, 128])\n    c2 = sorted_nodes[1].get('color_mean', [128, 128, 128]) if len(sorted_nodes) > 1 else c1\n    dist = ((c1[0]-c2[0])**2 + (c1[1]-c2[1])**2 + (c1[2]-c2[2])**2) ** 0.5\n    if dist > 50.0:\n        return False, 0.82, f'connectors have very different colors: dist={dist:.1f} — possible wrong type'\n    return True, 0.80, f'color consistency ok: dist={dist:.1f}'"
+  }
+]

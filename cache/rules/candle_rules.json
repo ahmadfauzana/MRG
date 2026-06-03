@@ -1,0 +1,26 @@
+[
+  {
+    "rule_name": "check_nodes_present",
+    "description": "Verify at least one component is detected.",
+    "python_code": "def check_nodes_present(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    if not nodes:\n        return True, 0.5, 'no nodes detected'\n    node_count = len(nodes)\n    return True, 0.9, f'{node_count} nodes found'",
+    "anomaly_type": "structural"
+  },
+  {
+    "rule_name": "check_edges_present",
+    "description": "Verify at least one edge is detected.",
+    "python_code": "def check_edges_present(scene_graph):\n    edges = scene_graph.get('edges', [])\n    if not edges:\n        return True, 0.5, 'no edges detected'\n    edge_count = len(edges)\n    return True, 0.9, f'{edge_count} edges found'",
+    "anomaly_type": "structural"
+  },
+  {
+    "rule_name": "check_node_labels",
+    "description": "Verify all nodes have a label.",
+    "python_code": "def check_node_labels(scene_graph):\n    nodes = scene_graph.get('nodes', [])\n    if not nodes:\n        return True, 0.5, 'no nodes detected'\n    for node in nodes:\n        if not node.get('label'):\n            return False, 0.1, 'node without label'\n    return True, 0.9, 'all nodes have labels'",
+    "anomaly_type": "logical"
+  },
+  {
+    "rule_name": "check_edge_spatial_relation",
+    "description": "Verify all edges have a valid spatial relation.",
+    "python_code": "def check_edge_spatial_relation(scene_graph):\n    edges = scene_graph.get('edges', [])\n    if not edges:\n        return True, 0.5, 'no edges detected'\n    for edge in edges:\n        if edge.get('spatial_relation') not in ['left', 'right', 'above', 'below', 'contains']:\n            return False, 0.1, 'invalid spatial relation'\n    return True, 0.9, 'all edges have valid spatial relation'",
+    "anomaly_type": "logical"
+  }
+]

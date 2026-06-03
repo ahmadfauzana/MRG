@@ -1,0 +1,8 @@
+[
+  {
+    "rule_name": "bracket_white",
+    "description": "Checks for the presence of a white metal bracket without surface defects, holes, or scratches.",
+    "python_code": "def bracket_white(scene_graph):\n    bracket_found = False\n    for node in scene_graph['nodes']:\n        if node['label'] == 'bracket_white':\n            if not any(node['color_mean'] != [255, 255, 255]):\n                bracket_found = True\n                break\n    if bracket_found:\n        return True, 0.9, 'bracket_white found'\n    else:\n        return True, 0.5, 'no bracket_white found'\n",
+    "anomaly_type": "logical"
+  }
+]

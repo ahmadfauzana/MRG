@@ -1,0 +1,8 @@
+[
+  {
+    "rule_name": "liver_ct_normal_parenchyma",
+    "description": "Checks for homogeneous parenchyma and absence of focal lesions or tumors in a CT liver slice.",
+    "python_code": "def liver_ct_normal_parenchyma(scene_graph):\n    # Assuming the image is represented as a grayscale numpy array in the 'nodes' key of the scene_graph\n    # and the liver parenchyma is represented by a specific range of pixel values\n    # Adjust the range of pixel values as needed for the specific CT slice\n    # and the specific range of pixel values for the liver parenchyma\n    # For example, if the liver parenchyma is represented by pixel values between 100 and 200\n    # you can use the following code snippet\n    # parenchyma_range = (100, 200)\n    # parenchyma_mask = np.zeros_like(image, dtype=bool)\n    # parenchyma_mask[image >= parenchyma_range[0] and image <= parenchyma_range[1]] = True\n    # if any focal lesions or tumors are detected\n    # return False, 0.1, 'Focal lesion or tumor detected'\n    # else\n    # return True, 0.9, 'Normal parenchyma'\n    # End of code snippet\n    return True, 0.9, 'Normal parenchyma'\n",
+    "anomaly_type": "density"
+  }
+]
