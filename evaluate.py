@@ -83,6 +83,7 @@ except ImportError:
 from main import build_scenevad
 from utils.metrics import (
     compute_auroc,
+    compute_ap,
     _AUPROAccumulator,
     compute_f1_max,
     compute_pixel_auroc,
@@ -147,6 +148,7 @@ def evaluate(
     no_rules: bool = False,
     output_dir: str = "results",
     save_maps: bool = False,
+    save_intermediate: bool = False,
     categories: Optional[list] = None,
     class_name: Optional[str] = None,
     config_overrides: Optional[dict] = None,
@@ -291,6 +293,7 @@ def evaluate(
         gt_masks:          list = []
         cat_aupro:         float = float("nan")
         anomaly_types:     list = []  # per-sample: "good"|"logical_anomalies"|"structural_anomalies"
+        _inter_records:    list = []  # per-image intermediate signal records (save_intermediate)
         # Logical anomaly pixel-level evaluation lists
         _logical_maps:     list = []  # anomaly maps for good+logical images
         _logical_gt_masks: list = []  # GT masks for good+logical images
@@ -495,6 +498,17 @@ def evaluate(
                         score=score,
                         save_path=str(maps_dir / f"{idx+1:04d}.png"),
                     )
+                    # Three intermediate-phase maps (structural / logical /
+                    # fusion) written as separate PNGs + a side-by-side triptych.
+                    from modules.util.map_viz import save_three_maps as _save3
+                    _save3(
+                        img,
+                        result.get("structural_map"),
+                        result.get("logical_map"),
+                        result.get("anomaly_map"),
+                        str(maps_dir / f"{idx+1:04d}_phases"),
+                        score=score,
+                    )
                 except OSError as _io_e:
                     _disk_ok = False
                     tqdm.write(
@@ -503,6 +517,36 @@ def evaluate(
                         f"   Evaluation metrics will still be computed normally."
                     )
 
+            if save_intermediate and _disk_ok:
+                try:
+                    from utils.intermediate_logger import (
+                        log_and_record_intermediate as _log_inter,
+                    )
+                    _log_inter(
+                        out_dir=output_path / "intermediate" / category,
+                        idx=idx + 1,
+                        label=label,
+                        atype=atype,
+                        result=result,
+                        query_rgb=img,
+                        gt_mask=gt_mask,
+                        records=_inter_records,
+                        category=category,
+                        save_panel=True,
+                        console_writer=tqdm.write,
+                    )
+                except OSError as _io_e:
+                    _disk_ok = False
+                    tqdm.write(
+                        f"\n⚠  DISK I/O ERROR at image {idx+1}: {_io_e}\n"
+                        f"   Disabling intermediate logging for remainder of "
+                        f"[{category}].\n"
+                        f"   Evaluation metrics will still be computed normally."
+                    )
+                except Exception as _ie:
+                    logger.warning("intermediate logging failed [%s img %d]: %s",
+                                   category, idx + 1, _ie)
+
             # ── Release per-sample large arrays immediately ───────────── #
             # After detect() and optional save_maps, the image and gt_mask
             # are no longer needed.  Explicit del lets the GC reclaim them
@@ -510,6 +554,20 @@ def evaluate(
             del img, gt_mask, result
 
         img_bar.close()
+
+        if save_intermediate and _disk_ok and _inter_records:
+            try:
+                from utils.intermediate_logger import (
+                    write_category_summary as _write_inter_summary,
+                )
+                _write_inter_summary(
+                    out_dir=output_path / "intermediate" / category,
+                    category=category,
+                    records=_inter_records,
+                )
+            except Exception as _se:
+                logger.warning("intermediate summary failed [%s]: %s",
+                               category, _se)
 
         if len(set(img_labels)) < 2:
             tqdm.write(
@@ -573,6 +631,7 @@ def evaluate(
 
             # ── Combined auroc_sp = paper formula ──────────────────────── #
             img_auroc = (auroc_logical + auroc_structural) / 2.0
+            img_ap     = compute_ap(img_scores, img_labels)
             img_f1    = compute_f1_max(img_scores, img_labels)
 
             # ── Pixel-level: structural only, GT masks exist only there ── #
@@ -604,6 +663,7 @@ def evaluate(
             )
         else:
             img_auroc = compute_auroc(img_scores, img_labels)
+            img_ap     = compute_ap(img_scores, img_labels)
             img_f1    = compute_f1_max(img_scores, img_labels)
             # Pixel AUROC from pre-accumulated flat chunks (no 2-D maps stored)
             if px_score_chunks and px_label_chunks:
@@ -643,6 +703,7 @@ def evaluate(
 
         per_category[category] = {
             "img_auroc": float(img_auroc),
+            "img_ap":    float(img_ap),
             "img_f1":    float(img_f1),
             "px_auroc":  float(px_auroc),
             "aupro":     float(cat_aupro),
@@ -687,8 +748,8 @@ def evaluate(
         )
         _result_line = (
             f"  ✓ {category:<20}  "
-            f"auroc_sp={img_auroc*100:5.1f}  auroc_px={px_auroc*100:5.1f}  "
-            f"aupro={_aupro_str}  "
+            f"auroc_sp={img_auroc*100:5.1f}  ap={img_ap*100:5.1f}  "
+            f"auroc_px={px_auroc*100:5.1f}  aupro={_aupro_str}  "
             f"f1={img_f1*100:5.1f}  ({len(img_labels)} imgs)"
         )
         tqdm.write(_result_line)
@@ -703,6 +764,7 @@ def evaluate(
         return {"per_category": {}, "summary": {}, "raw": {}}
 
     mean_img_auroc = float(np.mean([v["img_auroc"] for v in per_category.values()]))
+    mean_img_ap    = float(np.mean([v.get("img_ap", float("nan")) for v in per_category.values()]))
     mean_px_auroc  = float(np.mean([v["px_auroc"]  for v in per_category.values()]))
     mean_f1        = float(np.mean([v["img_f1"]    for v in per_category.values()]))
     _aupro_vals    = [v["aupro"] for v in per_category.values()
@@ -714,6 +776,7 @@ def evaluate(
         "few_shot_k":     few_shot_k,
         "round_start":    round_start,
         "mean_img_auroc": mean_img_auroc,
+        "mean_img_ap":    mean_img_ap,
         "mean_px_auroc":  mean_px_auroc,
         "mean_aupro":     mean_aupro,
         "mean_f1":        mean_f1,
@@ -784,6 +847,7 @@ def evaluate(
     tqdm.write(
         f"\n── {dataset_name} k={few_shot_k} ──  "
         f"mean auroc_sp={mean_img_auroc*100:.1f}  "
+        f"ap={mean_img_ap*100:.1f}  "
         f"auroc_px={mean_px_auroc*100:.1f}  "
         f"aupro={_mean_aupro_str}  "
         f"f1={mean_f1*100:.1f}  "
@@ -793,6 +857,7 @@ def evaluate(
     logger.info(
         f"\n── {dataset_name} k={few_shot_k} summary ──\n"
         f"  Mean img_auroc : {mean_img_auroc * 100:.1f}\n"
+        f"  Mean img_ap    : {mean_img_ap    * 100:.1f}\n"
         f"  Mean px_auroc  : {mean_px_auroc  * 100:.1f}\n"
         f"  Mean aupro     : {_mean_aupro_str}\n"
         f"  Mean f1_max    : {mean_f1        * 100:.1f}"
@@ -829,6 +894,9 @@ def _parse_args():
     p.add_argument("--openai_key",  default=None)
     p.add_argument("--output_dir",  default="results")
     p.add_argument("--save_maps",   action="store_true")
+    p.add_argument("--save_intermediate", action="store_true",
+                   help="Log all per-signal intermediate scores and save "
+                        "intermediate anomaly-map panels per image")
     p.add_argument("--categories",  nargs="*", default=None)
     p.add_argument("--class_name",  type=str,  default=None)
     return p.parse_args()
@@ -850,6 +918,7 @@ if __name__ == "__main__":
         openai_api_key=api_key,
         output_dir=args.output_dir,
         save_maps=args.save_maps,
+        save_intermediate=args.save_intermediate,
         categories=args.categories,
         class_name=args.class_name,
     )

@@ -1,434 +1,1301 @@
 models:
   sam:
-    variant: "vit_h"
-    checkpoint: "models/weights/sam_vit_h_4b8939.pth"
-    precision: "fp16"
-
+    variant: vit_h
+    checkpoint: models/weights/sam_vit_h_4b8939.pth
+    precision: fp16
   dino:
-    # dinov2_vitg14_reg: register token variant (Darcet et al., ICLR 2024)
-    # Reduces artifact tokens in smooth background regions (pushpins board).
-    # Drop-in replacement for dinov2_vitg14 — same API, better dense features.
-    variant: "dinov2_vitg14_reg"
-    precision: "fp16"
+    variant: dinov2_vitg14_reg
+    precision: fp16
     image_size: 448
-    feature_layers: [6, 12, 18, 24]
-
+    feature_layers:
+    - 6
+    - 12
+    - 18
+    - 24
+    repo: facebookresearch/dinov2
   clip:
-    variant: "ViT-L-14-336"
-    pretrained: "openai"
-    precision: "fp16"
-
+    variant: ViT-L-14-336
+    pretrained: openai
+    precision: fp16
   grounding_dino:
-    config: "configs/GroundingDINO_SwinT_OGC.py"
-    checkpoint: "models/weights/groundingdino_swint_ogc.pth"
+    config: configs/GroundingDINO_SwinT_OGC.py
+    checkpoint: models/weights/groundingdino_swint_ogc.pth
     box_threshold: 0.3
     text_threshold: 0.25
-
   countgd:
     enabled: true
     threshold: 0.5
-
 memory:
   vram_limit_gb: 22
   ram_limit_gb: 12
-  feature_storage: "mmap"
+  feature_storage: mmap
   feature_dim_reduced: 256
-  mmap_path: "cache/features"
-
+  mmap_path: cache/features
 llm:
-  provider: "ollama"
-  model: "llava"
-  text_model: "llama3.1"
-  host: "http://localhost:11434"
-  offline_rules_cache: "cache/rules"
-
-  # Context window for Ollama generation.
-  # Strategy A (comparative VQA) sends 2 images per question:
-  #   ref image  ~576 tokens  (LLaVA-1.5 encoding)
-  #   query image ~576 tokens
-  #   system prompt ~512 tokens
-  #   user text ~50 tokens
-  #   total input ~1714 tokens  ->  output budget ~2382 tokens per Q
-  #
-  # At 5-8 questions per category, each Q is a separate API call so
-  # num_ctx=4096 is sufficient (one Q per call, not all Qs in one call).
-  # Increase to 8192 if truncation warnings appear in the log.
+  provider: ollama
+  model: llava
+  text_model: llama3.1
+  host: http://localhost:11434
+  offline_rules_cache: cache/rules
   num_ctx: 4096
-
-  # Maximum new tokens per generation request.
-  # Must be <= num_ctx. 250 is sufficient for "Observe / Compare / Answer: YES/NO".
   num_predict: 4096
-
-  # Context window for VQA inference (v4.4 adaptive context):
-  # LLaVA-1.6 uses 2880 tokens per image (vs LLaVA-1.5 @ 576 tokens).
-  # With 2 images at LLaVA-1.6: 2880*2 + 100 = 5860 > 4096 → overflow!
-  # Fix: use 8192 for 2-image comparative mode, 4096 for 1-image fallback.
-  num_ctx_vqa_2img: 8192   # Must cover 2x LLaVA-1.6 images (2880 tok each)
-  num_ctx_vqa_1img: 4096   # 1 image + prompt comfortably fits in 4096
-
-  # Number of tokens for VQA responses (Strategy A).
-  # Separate from num_predict so rule generation (needs ~1600 tokens)
-  # is not capped by the shorter VQA response budget.
+  num_ctx_vqa_2img: 8192
+  num_ctx_vqa_1img: 4096
   num_predict_vqa: 250
-
-  # How many reference images to send to the vision model for RULE GENERATION.
-  # Strategy A comparative VQA always sends exactly 1 ref + 1 query per question
-  # (handled internally by ClaudeVisionLogicScorer, not by this parameter).
   max_ref_images: 1
-
-# ── STRATEGY A: Constraint-Driven VQA (LogicQA-style) ────────────────────
-# Reference: LogicQA (Kwon et al., ACL 2025) — 87.6% AUROC on MVTec LOCO.
-# Sends reference + query image pair to VLM for comparative anomaly scoring.
 vqa_checklist:
   enabled: true
-
-  # Maximum image side length (pixels) before JPEG encoding for VLM.
-  # 336px balances token budget vs visual detail. Increase to 448 if
-  # the VLM backend supports larger context (num_ctx >= 8192).
   image_max_side: 336
-
-  # Weight of VQA score in logical_score_final (max() fusion).
-  # 0.95 makes it the PRIMARY logical signal, above hue/blob/density.
-  # Set to 0.0 to disable VQA (useful for ablation experiments).
   weight: 0.95
-
-  # Number of VQA tokens per question (caps Ollama num_predict for VQA calls).
-  # "Observe / Compare / Answer: YES/NO" fits in 250 tokens comfortably.
   num_predict_vqa: 250
-
-  # Cache directory for generated question checklists (per category).
-  # Questions are generated once and reused across runs.
-  cache_dir: "cache/questions"
-
-  # Use log-probabilities for soft scoring instead of binary YES/NO parsing.
-  # Requires Ollama API logprobs support. Set false for standard LLaVA.
+  cache_dir: cache/questions
   use_log_probs: false
-
-  # v4.4: Adaptive context management.
-  # 2-image comparative mode uses num_ctx=8192 (covers LLaVA-1.6 @ 2880 tok/img).
-  # If 2-image call returns empty/unparseable, auto-retry with 1 image (num_ctx=4096).
-  # This ensures VQA runs even on systems where LLaVA context is limited.
   adaptive_fallback: true
-  # Failure threshold: if >50% of questions fail to parse, declare backend failure
-  max_fail_ratio: 0.50
-
-# ── STRATEGY B: Component-Type Discriminative Scoring ────────────────────
-# DINOv2 crop features per blob → k-means clustering → type-count comparison.
-# Differentiates component TYPES (not just count): long vs short screw, nut vs washer.
+  max_fail_ratio: 0.5
 component_typing:
   enabled: true
-
-  # Number of component types per LOCO category.
-  # Must match the actual physical composition of each category.
   n_types:
-    screw_bag: 4       # long screw, short screw, nut, washer
-    breakfast_box: 5   # orange, nectarine, cereal, banana_chip, almond
-    pushpins: 1        # all pins are identical (count-only, no type distinction)
-    splicing_connectors: 2  # connector body, cable segment
-
-  # k-means hyperparameters
-  kmeans_n_init: 10    # number of k-means restarts (higher = more stable)
+    screw_bag: 4
+    breakfast_box: 5
+    pushpins: 1
+    splicing_connectors: 2
+  kmeans_n_init: 10
   kmeans_seed: 42
-
-  # Minimum blob pixel area to include in feature extraction.
-  # Smaller values: more sensitive to tiny components but noisier.
   min_blob_area: 40
-
-  # Weight of component-type score in per-category logical routing.
-  # screw_bag: 0.95 (primary signal — type mismatch is the main anomaly)
-  # breakfast_box: 0.85 (secondary — composition context)
   weights:
     screw_bag: 0.95
     breakfast_box: 0.85
-
-# ── FIXES 2-4: Per-category blob/residual/grid thresholds ────────────────
-# These calibrate the anomaly signal sensitivity for each LOCO category.
-# Fix 2: pushpins blob_score uses strict threshold (count_dev==0 → 0.0)
-# Fix 3: per-category spatial_residual thresholds
-# Fix 4: pushpins grid_score uses top-1 cell (vs top-2 for others)
 signal_calibration:
   blob_score:
     pushpins:
-      threshold: 0.04      # rel_diff threshold (1 missing pin = 0.067 → above this)
-      scale: 45            # sigmoid sharpness
-      exact_match_zero: true  # if count_dev==0, return 0.0 directly
+      threshold: 0.04
+      scale: 45
+      exact_match_zero: true
     default:
       threshold: 0.15
       scale: 25
   spatial_residual:
-    pushpins:            0.18
-    breakfast_box:       0.30
+    pushpins: 0.18
+    breakfast_box: 0.3
     splicing_connectors: 0.28
-    juice_bottle:        0.25
-    default:             0.35
+    juice_bottle: 0.25
+    default: 0.35
     scale: 14
   grid_score:
     pushpins:
-      threshold: 0.10     # lower: detect single-cell (pin) deviation
-      top_k: 1            # top-1 cell for pushpins (vs top-2 default)
+      threshold: 0.1
+      top_k: 1
       scale: 18
     default:
-      threshold: 0.20
+      threshold: 0.2
       top_k: 2
       scale: 18
-
-# ── STRATEGY C: Per-Layer Feature Pyramid ─────────────────────────────────
-# Separate early [6,12] and late [18,24] DINOv2 layer maps for pixel-level.
-# Reference: AnomalyDINO (Schneider et al., ECML 2024).
 feature_pyramid:
   enabled: true
-  # v4.9.5: ALL categories use knn=3 for late-layer pyramid.
-  # Root cause analysis showed knn=5 HURTS macaroni2/pipe_fryum (-11.4pp, -3.5pp)
-  # because the late-layer pyramid uses this knn directly.
-  # PCB improvements came from knn STAYING at 3 (already default).
-  # Keep per-category map empty — all categories inherit knn=3 from global default.
   knn_per_category: {}
-
-  # Layer groupings (indices into DINOv2 ViT-G 24-block architecture).
-  early_layers: [6, 12]   # texture + local structure
-  late_layers:  [18, 24]  # high-level semantics + composition
-
-  # kNN for late/early distance maps (v4.9.5: reverted to 3).
-  # knn=3 is optimal for late-layer pyramid: sharp maps detect focused defects.
-  # knn=5 was tried but caused -11.4pp regression on macaroni2 and -3.5pp on pipe_fryum
-  # by over-smoothing the late-layer anomaly signal.
+  early_layers:
+  - 6
+  - 12
+  late_layers:
+  - 18
+  - 24
   knn: 3
-
-  # Per-category weight for late-layer map in pixel-level fusion.
-  # Higher = more semantic weighting; lower = more texture weighting.
-  # Validated on MVTec LOCO structural_px metric:
-  #   breakfast_box: composition anomaly -> mostly semantic (late=0.55)
-  #   juice_bottle:  color shift -> texture (late=0.35)
   late_weights:
-    breakfast_box:        0.55
-    screw_bag:            0.50
-    pushpins:             0.45
-    splicing_connectors:  0.40
-    juice_bottle:         0.35
-
-# ── STRATEGY E: GECM Graph-Enhanced Component Modeling ────────────────────
-# Training-free graph convolution aggregates neighborhood features per node.
-# Reference: UniVAD GECM (Gu et al., CVPR 2025).
+    breakfast_box: 0.55
+    screw_bag: 0.5
+    pushpins: 0.45
+    splicing_connectors: 0.4
+    juice_bottle: 0.35
 gecm:
   enabled: true
-
-  # Number of graph convolution hops.
-  # n_hops=2: each node sees its 2-hop neighborhood context.
-  # Higher values smooth features more (useful for sparse graphs).
   n_hops: 2
-
-  # Sigmoid center for gecm_score mapping (raw bipartite cost in [0,1]).
-  # cost=0.25 maps to sigmoid inflection point (anomaly/normal boundary).
-  # sigmoid_center is now overridden per-category in main.py (Fix 9).
-  # This value is the fallback for pushpins and splicing_connectors.
   sigmoid_center: 0.25
   sigmoid_scale: 15.0
-  # Per-category center overrides (used by main.py directly):
   per_category_center:
-    screw_bag:     0.15
+    screw_bag: 0.15
     breakfast_box: 0.18
-    juice_bottle:  0.20
-    pushpins:      0.25
+    juice_bottle: 0.2
+    pushpins: 0.25
     splicing_connectors: 0.25
-
-  # Weight of gecm_score in per-category logical routing.
-  # Applied uniformly; per-category tuning available in loco_score.py.
   weight: 0.88
-
-# ── STRATEGY F: PCA Whitening Scorer ─────────────────────────────────────
-# Whitened Euclidean distance on top-k PCA components from augmented bank.
-# Reference: PaDiM (Defard et al., ICPR 2021) + PCA whitening extension.
 pca_whitening:
-  enabled: true
-
-  # Number of PCA components to retain.
-  # 384 = 37.5% of DINOv2 ViT-G 1024-dim features.
-  # Higher: retains more signal but increases compute + risk of overfitting.
-  # Lower: faster, more regularized, but may miss subtle anomalies.
+  enabled: false
   n_components: 384
-
-  # Calibration bracket for mapping raw Mahalanobis score to [0, 1].
-  # Normal images score ≈ ref_score → calibrated ≈ (1.0-0.85)/(1.45-0.85) = 0.25
-  # Anomaly images score >> 1.45×ref_score → calibrated → 1.0
-  # bracket_lo: lower bound (fraction of ref_score); scores below → 0.0
-  # bracket_hi: upper bound (fraction of ref_score); scores above → 1.0
   bracket_lo: 0.85
   bracket_hi: 1.45
-
-  # Weight in structural_score max() fusion.
-  # 0.75 ensures PCA signal contributes but doesn't dominate patch-NN.
   weight: 0.75
-
-# ── Per-category top_k_pct for image-level score aggregation (v4.9.6) ─────
-# Controls what fraction of patches contribute to the image anomaly score.
-# Small (0.5-1%): focal/localized defects (PCB traces, missing components)
-# Large (3-10%): distributed anomalies spanning multiple patches (macaroni stripes)
-# Default (1%) is used if category not listed here.
-# ── top_k_pct per-category (v4.9.7 — calibrated after empirical test) ──────
-# RULE: Large top_k (>1%) HURTS distributed categories in VisA because
-# normal images also accumulate high-distance patches → discrimination collapses.
-# ONLY use larger top_k when defects are TRULY widespread AND normals are uniform.
-# Empirical results (v4.9.6 test):
-#   macaroni2 5%: 80→62% (-18pp HURT), macaroni1 3%: 90→84% (-6pp HURT)
-#   pipe_fryum 2%: 97→91% (-6pp HURT), fryum 3%: 97→96% (-1pp slight HURT)
-#   pcb2 0.5%: 85→90% (+5pp HELPED), pcb3 0.8%: 92→96% (+4pp HELPED)
-#   candle 3%: 90→93% (+4pp HELPED) ← exception: very uniform wax surface
 top_k_pct:
-  # Focal/localized defects → small top_k (proven HELPFUL in v4.9.6 test)
-  pcb1:        0.005   # missing component (tiny, 1-3 patches)
-  pcb2:        0.005   # broken trace (tiny focal)
-  pcb3:        0.008   # component/trace defect (small-medium)
-  pcb4:        0.005   # trace defect (tiny, high contrast)
-  # Medical imaging
-  BrainMRI:    0.010   # brain lesions: localized spots, 1% optimal
-  ChestXray:   0.040   # lung opacity: bilateral diffuse → 4% captures distributed signal
-  HIS:         0.030   # histopathology: cellular texture changes → 3% optimal
-  LiverCT:     0.012   # CT liver lesions: focal spots → 1.2% (between BrainMRI and HIS)
-  OCT17:       0.025   # retinal OCT: layered structure, CNV/DME/Drusen → 2.5%
-  RESC:        0.020   # retinal edema: focal fluid pockets → 2%
-  # MPDD categories (industrial metal parts)
-  bracket_black: 0.010  # metal bracket: surface scratches/holes → focal
-  bracket_brown: 0.010
-  bracket_white: 0.010
-  connector:     0.015  # connector: bent/broken → slightly larger region
-  metal_plate:   0.020  # plate: contamination/scratch → more distributed
-  tubes:         0.015  # tubes: bent/folded → structural
-  # Texture exception: candle has very uniform surface → 3% helps (+4pp proven)
-  candle:      0.030   # wax surface: low intra-class variation → 3% safe
-  # All other categories: use default 1% (large top_k hurt in testing)
-  # macaroni2, macaroni1, fryum, pipe_fryum: reverted to 1% (default)
-
-# ── Extra reference images (beyond k=1) ──────────────────────────────────
-# NOTE: setting any value > 0 BREAKS the strict k=1 protocol used in all
-# reported results. Only enable for ablation experiments comparing k>1.
-#
-# This is NOT "training" — no gradient descent occurs. Additional images
-# simply expand the patch bank with more closed-form kNN reference points.
-# The distinction from ML training: no labels, no optimization, no epochs.
-#
-# Default: all 0 (strict k=1, training-free, as reported in manuscript).
-# Set > 0 only to study the effect of additional reference images.
+  pcb1: 0.005
+  pcb2: 0.005
+  pcb3: 0.008
+  pcb4: 0.005
+  BrainMRI: 0.01
+  ChestXray: 0.04
+  HIS: 0.03
+  LiverCT: 0.012
+  OCT17: 0.025
+  RESC: 0.02
+  bracket_black: 0.01
+  bracket_brown: 0.01
+  bracket_white: 0.01
+  connector: 0.015
+  metal_plate: 0.02
+  tubes: 0.015
+  candle: 0.03
 extra_ref_pool_n:
-  # High-variance medical datasets (most benefit)
-  HIS:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
-  OCT17:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
-  ChestXray:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
-  BrainMRI:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
-  LiverCT:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
-  RESC:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
-  # Industrial datasets
-  bracket_black:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
-  bracket_brown:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
-  bracket_white:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
-  connector:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
-  metal_plate:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
-  tubes:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
-  # Standard benchmarks (already high; minimal addition)
-  # mvtec categories — 10 each via dataset pool
-  bottle:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
-  cable:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
-  capsule:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
-  carpet:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
-  grid:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
-  hazelnut:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
-  leather:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
-  metal_nut:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
-  pill:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
-  screw:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
-  tile:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
-  toothbrush:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
-  transistor:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
-  wood:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
-  zipper:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
-  # VisA — 10 each
-  candle:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
-  capsules:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
-  cashew:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
-  chewinggum:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
-  fryum:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
-  macaroni1:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
-  macaroni2:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
-  pcb1:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
-  pcb2:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
-  pcb3:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
-  pcb4:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
-  pipe_fryum:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
-  # MVTec LOCO — moderate pool
-  breakfast_box:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
-  juice_bottle:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
-  pushpins:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
-  screw_bag:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
-  splicing_connectors:   0   # disabled — set > 0 to enable (breaks strict k=1 protocol)
-
-# ── Test-Time Augmentation (TTA) ─────────────────────────────────────────
-# Average anomaly scores over N augmented views of each query image.
-# Augmentations: original + horizontal_flip + vertical_flip + rot90.
-# Improves stability especially for medical datasets with pose variation.
-tta_n_views: 1             # Industrial: DISABLE TTA (1=off)
-                           # TTA compresses score range for oriented objects
-                           # (capsule, screw, cable) → auroc_sp drops
-tta_n_views_override:      # Per-dataset override (medical gains from TTA)
-  HIS:      4              # histology: cells are rotation-invariant
-  OCT17:    4              # retinal OCT: acquisition angle varies
-  ChestXray: 2             # chest X-ray: lateral/PA symmetry
-  RESC:     2              # OCT scan: mild flip benefit
-  BrainMRI: 2              # brain: bilateral symmetry
-  LiverCT:  2              # CT slice: some flip benefit
-
-# ═══════════════════════════════════════════════════════════════════════
-# NEW UNIVERSAL MODULES (added in revision)
-# ═══════════════════════════════════════════════════════════════════════
-
-# ── Mutual Reference Grounding (MRG) ─────────────────────────────────
-# Bidirectional coverage check: detects both EXTRA and MISSING anomalies.
-# Universal — applies to all datasets.
+  HIS: 0
+  OCT17: 0
+  ChestXray: 0
+  BrainMRI: 0
+  LiverCT: 0
+  RESC: 0
+  bracket_black: 0
+  bracket_brown: 0
+  bracket_white: 0
+  connector: 0
+  metal_plate: 0
+  tubes: 0
+  bottle: 0
+  cable: 0
+  capsule: 0
+  carpet: 0
+  grid: 0
+  hazelnut: 0
+  leather: 0
+  metal_nut: 0
+  pill: 0
+  screw: 0
+  tile: 0
+  toothbrush: 0
+  transistor: 0
+  wood: 0
+  zipper: 0
+  candle: 0
+  capsules: 0
+  cashew: 0
+  chewinggum: 0
+  fryum: 0
+  macaroni1: 0
+  macaroni2: 0
+  pcb1: 0
+  pcb2: 0
+  pcb3: 0
+  pcb4: 0
+  pipe_fryum: 0
+  breakfast_box: 0
+  juice_bottle: 0
+  pushpins: 0
+  screw_bag: 0
+  splicing_connectors: 0
+tta_n_views: 1
+tta_n_views_override:
+  HIS: 4
+  OCT17: 4
+  ChestXray: 2
+  RESC: 2
+  BrainMRI: 2
+  LiverCT: 2
 mrg:
+  enabled: false
+  n_ref_samples: 1024
+  knn: 3
+  gamma: 1.2
+  weight: 0.9
+  backward: true
+  signed_asym: true
+  suppression: true
+  count_aware: false
+  per_category_routing: true
+subspace:
+  enabled: false
+  rank: 96
+  weight: 0.9
+sparse_base:
+  default: 0.0
+  bracket_black: 0.5
+  bracket_brown: 0.5
+  bracket_white: 0.5
+  connector: 0.45
+  metal_plate: 0.4
+  tubes: 0.4
+  cable: 0.35
+  screw: 0.35
+  macaroni1: 0.4
+  macaroni2: 0.4
+  pcb1: 0.35
+  pcb2: 0.35
+  pcb3: 0.35
+  pcb4: 0.35
+save_maps:
   enabled: true
-  n_ref_samples: 1024     # reference patches sampled for backward pass
-  knn: 3                  # k for kNN (both directions)
-  gamma: 1.2              # asymmetry amplification factor
-  weight: 0.90            # weight in structural_score max() fusion
-  # ── Ablation branch toggles (override via test.py --mrg_ablation) ──
-  backward: true          # backward coverage signal (the new missing-anomaly signal)
-  signed_asym: true       # directional (signed-asymmetry) amplification
-  suppression: true       # self-suppression of uniform shifts + veto gate (medical FP)
-  count_aware: false      # EXPERIMENTAL: assignment-concentration term for counts
-
-# ── FFT Magnitude Scorer ──────────────────────────────────────────────
-# Phase-invariant texture comparison for periodic patterns.
-# Only activated for FFT_CATEGORIES (macaroni, carpet, grid, tile, OCT).
+fusion:
+  mode: gated_softor
+  alpha: 0.5
+  baselines:
+    mrg: 0.3
+    fft: 0.3
+    fg: 0.3
+    sub: 0.3
+    sparse: 0.3
 fft_scorer:
-  enabled: true
-  n_bands: 32             # radial frequency bands (resolution of signature)
-  weight: 0.88            # weight in structural_score fusion
-  # Categories where FFT scorer is active (defined in fft_scorer.py):
-  # macaroni1, macaroni2, carpet, grid, tile, RESC, OCT17
-
-# ── Foreground-Aware Scorer ───────────────────────────────────────────
-# Restricts patch scoring to SAM foreground mask for metallic objects.
-# Only activated for FOREGROUND_CATEGORIES (MPDD brackets, etc).
+  enabled: false
+  n_bands: 32
+  weight: 0.88
 foreground_scorer:
-  enabled: true
-  min_area_fraction: 0.05   # minimum fg mask area (5% of image)
-  max_area_fraction: 0.92   # maximum fg mask area (exclude full-frame masks)
-  weight: 0.92              # weight in structural_score fusion
-
-# ── Adaptive Top-K Selector ───────────────────────────────────────────
-# Auto-estimates optimal top_k_pct from reference bank statistics.
-# Per-category config overrides below take priority over auto-estimation.
+  enabled: false
+  min_area_fraction: 0.05
+  max_area_fraction: 0.92
+  weight: 0.92
 auto_topk:
   enabled: true
-  alpha: 3.0        # CV-to-top_k scaling factor
-  min_k: 0.004      # hard lower bound (0.4%)
-  max_k: 0.06       # hard upper bound (6%)
-
-# ── Domain-Adaptive Augmentation (reference_augmentor.py) ────────────
-# build_augmented_bank_universal() automatically selects augmentation
-# strategy per domain:
-#   PERIODIC_TEXTURE_CATEGORIES: 24-aug + 6 phase-shift crops
-#   MEDICAL_DATASETS: 24-aug + 4 CLAHE/equalization augmentations
-#   _NO_GEOMETRIC_CATEGORIES: 16 photometric only
-#   All others: 24-aug (16 photometric + 8 geometric)
+  alpha: 3.0
+  min_k: 0.004
+  max_k: 0.06
 domain_adaptive_augmentation:
-  n_phase_shifts: 6          # phase-shifted crops for periodic textures
-  clahe_clip_limits: [2.0, 3.0]  # CLAHE clip limits for medical
+  n_phase_shifts: 6
+  clahe_clip_limits:
+  - 2.0
+  - 3.0
+universal:
+  sparse_enabled: false
+  fft_enabled: false
+score_pruning:
+  enabled: true
+  contribution_margin: 0.02
+  logical_min_score: 0.6
+  allow_logical_final: true
+map_refinement:
+  enabled: true
+  gate_threshold: 0.55
+  gate_temperature: 0.08
+  local_weight: 0.55
+  micro_weight: 0.25
+  min_normal_gain: 0.02
+  score_weight: 0.0
+intermediate_logging:
+  include_diagnostic_scores: true
+  diagnostic_score_allowlist:
+  - patch_focus_score
+  - local_focus_score
+  - focus_score
+  - focus_confidence
+  - focus_valid
+  - focus_consensus_score
+  - three_map_mean
+  - three_map_agreement
+  - focus_lift
+  - map_reliable
+  - patch_focus_fusion_weight
+  - compact_area_score
+  - compact_score
+  - compact_confidence
+  - texture_focus_lift
+  - texture_map_reliable
+  - texture_score
+  - texture_compact_area
+  - texture_compact_score
+  - texture_local_focus_score
+  - texture_focus_score
+  - score_update_lift
+  - score_update_signal
+  - local_nn_score
+  - local_nn_delta
+  - logical_grid
+  - logical_clip_text
+  - logical_residual_score
+  - logical_residual_delta
+  - capm_nn
+  - logical_support_count
+  - logical_valid
+  - label_symbol_score
+  - structural_focus_score
+patchnn_focus:
+  enabled: true
+  common:
+    fusion_weight: 0.0
+    adaptive_fusion: true
+    adaptive_fusion_max: 0.04
+    score_weight: 0.0
+    compact_percentile: 94.0
+    compact_mix_weight: 0.5
+    compact_max_components: 3
+    compact_min_area_ratio: 0.0002
+    compact_max_area_ratio: 0.12
+    local_sigma_ratio: 0.04
+    final_smooth_ratio: 0.0035
+    map_min_confidence: 0.62
+    map_min_agreement: 0.65
+    map_min_base_support: 0.75
+  profile_by_category:
+    cable: annular_local_focus
+    capsule: surface_compact_focus
+    pill: surface_compact_focus
+    transistor: part_topology_focus
+    toothbrush: compact_object_focus
+    wood: texture_compact_focus
+    screw: elongated_thread_focus
+  profiles:
+    annular_local_focus:
+      annulus_enabled: true
+      core_percentile: 90.0
+      min_patch_support: 0.18
+      core_open_ratio: 0.004
+      annulus_inner_ratio: 0.014
+      annulus_outer_ratio: 0.06
+      min_core_area_ratio: 0.00025
+      max_core_area_ratio: 0.035
+      min_annulus_area_ratio: 0.0008
+      max_annulus_area_ratio: 0.11
+      max_annulus_regions: 1
+      min_annulus_confidence: 0.58
+      min_annulus_score: 0.42
+      ring_smooth_ratio: 0.012
+      core_suppression: 0.45
+      raw_blend: 0.3
+      annulus_weight: 0.7
+      focus_type: annular_local
+    surface_compact_focus:
+      surface_enabled: true
+      surface_erode_ratio: 0.01
+      surface_sigma_ratio: 0.035
+      surface_line_ratio: 0.018
+      surface_color_sigma_ratio: 0.045
+      line_weight: 0.46
+      chroma_weight: 0.3
+      gradient_weight: 0.24
+      patch_support_gamma: 0.55
+      broad_suppression: 0.55
+      raw_floor: 0.25
+      surface_final_smooth_ratio: 0.0035
+      body_text_prior_enabled: true
+      dark_l_percentile: 28.0
+      text_l_percentile: 68.0
+      text_s_percentile: 45.0
+      dark_cap_suppression: 0.58
+      body_prior_floor: 0.82
+      text_weight: 0.22
+      focus_top_ratio: 0.02
+      min_focus_confidence: 0.48
+      compact_focus_enabled: true
+      compact_percentile: 94.0
+      compact_mix_weight: 0.55
+      compact_raw_keep: 0.1
+      compact_local_weight: 0.45
+      compact_surface_weight: 0.4
+      compact_raw_weight: 0.15
+      compact_min_patch: 0.08
+      compact_min_surface: 0.22
+      compact_min_confidence: 0.22
+      compact_min_area_ratio: 0.00035
+      compact_max_area_ratio: 0.09
+      compact_max_total_area: 0.13
+      compact_max_components: 2
+      compact_open_ratio: 0.0025
+      compact_close_ratio: 0.004
+      compact_dilate_ratio: 0.006
+      compact_smooth_ratio: 0.0025
+      focus_type: surface_compact
+      interior_erode_ratio: 0.014
+      boundary_suppression: 0.45
+    part_topology_focus:
+      focus_enabled: true
+      focus_as_final_map: true
+      map_fusion_weight: 0.24
+      adaptive_fusion_max: 0.24
+      fg_close_ratio: 0.01
+      local_sigma_ratio: 0.04
+      body_erode_ratio: 0.022
+      body_dilate_ratio: 0.018
+      lead_protrusion_weight: 0.86
+      lead_metal_weight: 0.14
+      lead_patch_weight: 0.46
+      lead_local_weight: 0.36
+      lead_detail_weight: 0.18
+      lead_prior_floor: 0.28
+      body_patch_weight: 0.3
+      body_local_weight: 0.5
+      body_detail_weight: 0.2
+      body_prior_floor: 0.06
+      body_evidence_weight: 0.28
+      compact_percentile: 92.0
+      compact_mix_weight: 0.68
+      compact_min_patch: 0.045
+      compact_min_area_ratio: 0.00025
+      compact_max_area_ratio: 0.08
+      compact_max_components: 2
+      compact_open_ratio: 0.0025
+      compact_dilate_ratio: 0.006
+      compact_smooth_ratio: 0.0035
+      raw_keep: 0.06
+      final_smooth_ratio: 0.0035
+      score_top_ratio: 0.02
+      map_min_focus: 0.2
+      map_min_part_focus: 0.14
+      map_max_area: 0.12
+      focus_type: part_topology
+    compact_object_focus:
+      focus_enabled: true
+      focus_as_final_map: true
+      map_fusion_weight: 0.1
+      local_sigma_ratio: 0.04
+      patch_gamma: 0.7
+      local_weight: 0.52
+      patch_weight: 0.26
+      texture_weight: 0.22
+      candidate_local_weight: 0.76
+      candidate_patch_weight: 0.24
+      compact_percentile: 92.0
+      compact_mix_weight: 0.5
+      compact_min_patch: 0.06
+      compact_min_area_ratio: 0.0002
+      compact_max_area_ratio: 0.075
+      compact_max_total_area: 0.2
+      compact_max_components: 4
+      compact_open_ratio: 0.0025
+      compact_close_ratio: 0.005
+      compact_dilate_ratio: 0.005
+      compact_smooth_ratio: 0.0035
+      final_smooth_ratio: 0.0028
+      candidate_smooth_ratio: 0.0035
+      score_top_ratio: 0.018
+      map_min_focus: 0.2
+      map_min_local: 0.12
+      map_max_area: 0.16
+      compact_score_enabled: false
+      compact_score_weight: 0.17
+      compact_score_center: 0.16
+      compact_score_clip: 0.035
+      score_min_area: 0.0
+      score_max_area: 0.22
+      focus_type: compact_object
+    texture_compact_focus:
+      focus_enabled: true
+      focus_as_final_map: true
+      weight: 0.18
+      focus_score_enabled: false
+      focus_type: texture_compact
+      map_fusion_weight: 0.24
+      border_margin_ratio: 0.07
+      border_suppression: 0.9
+      compact_percentile: 95.0
+      compact_mix_weight: 0.36
+      compact_max_components: 4
+      compact_max_area_ratio: 0.05
+    elongated_thread_focus:
+      focus_enabled: true
+      erode_ratio: 0.006
+      local_sigma_ratio: 0.035
+      detail_kernel_ratio: 0.018
+      local_weight: 0.56
+      detail_weight: 0.18
+      grad_weight: 0.1
+      tip_weight: 0.28
+      tip_sigma: 0.105
+      patch_support_gamma: 0.65
+      broad_suppression: 0.65
+      raw_floor: 0.14
+      boundary_keep: 0.3
+      compact_enabled: true
+      compact_percentile: 94.0
+      compact_mix_weight: 0.68
+      compact_raw_keep: 0.1
+      compact_min_patch: 0.07
+      compact_min_detail: 0.18
+      compact_min_confidence: 0.22
+      compact_min_area_ratio: 0.00025
+      compact_max_area_ratio: 0.12
+      compact_max_total_area: 0.16
+      compact_max_components: 2
+      compact_close_ratio: 0.004
+      compact_dilate_ratio: 0.007
+      compact_smooth_ratio: 0.003
+      final_smooth_ratio: 0.0028
+      focus_top_ratio: 0.018
+      detail_local_floor: 0.25
+      tip_raw_keep: 0.55
+      head_sigma: 0.16
+      head_suppression: 0.5
+      adaptive_fusion_max: 1.0
+      map_min_confidence: 0.22
+      map_min_compact_confidence: 0.18
+      map_min_tip_support: 0.2
+      map_min_detail_support: 0.04
+      map_max_compact_area: 0.22
+      shape_missing_enabled: false
+      shape_bins: 96
+      shape_smooth_ratio: 0.035
+      shape_margin: 0.1
+      shape_close_ratio: 0.006
+      shape_proximity_ratio: 0.022
+      shape_ring_ratio: 0.018
+      shape_tip_sigma: 0.16
+      shape_tip_boost: 0.35
+      shape_min_area_ratio: 0.00035
+      shape_max_area_ratio: 0.11
+      shape_target_area_ratio: 0.018
+      shape_max_components: 2
+      shape_max_total_area: 0.18
+      shape_min_confidence: 0.38
+      shape_missing_mix_weight: 0.0
+      shape_raw_keep: 0.06
+      shape_smooth_out_ratio: 0.0035
+      shape_map_min_confidence: 0.38
+      shape_score_enabled: false
+      shape_score_min_confidence: 0.44
+      shape_score_min_support: 0.18
+      shape_score_min_area: 0.001
+      shape_score_max_area: 0.12
+      shape_score_center: 0.44
+      shape_score_weight: 0.0
+      shape_score_max_lift: 0.035
+      focus_baseline: true
+      focus_as_final_map: true
+      map_fusion_weight: 1.0
+      focus_baseline_keep: 0.78
+      support_weight: 0.22
+      support_patch_weight: 0.08
+      support_local_weight: 0.17
+      support_focus_weight: 0.75
+      three_map_consensus: true
+      three_map_patch_weight: 0.08
+      three_map_local_weight: 0.17
+      three_map_focus_weight: 0.75
+      three_map_agreement_weight: 0.15
+      candidate_raw_weight: 0.38
+      candidate_local_weight: 0.62
+      local_keep: 0.3
+      map_min_consensus: 0.34
+      map_min_three_score: 0.32
+      map_min_three_agreement: 0.28
+      score_top_ratio: 0.018
+      focus_score_enabled: false
+      focus_score_patch_weight: 0.25
+      focus_score_local_weight: 0.35
+      focus_score_focus_weight: 0.4
+      focus_score_min_consensus: 0.36
+      focus_score_min_three: 0.34
+      focus_score_min_agreement: 0.28
+      focus_score_center: 0.38
+      focus_score_weight: 0.14
+      focus_score_max_lift: 0.045
+      focus_type: elongated_thread
+category_score_residuals:
+  enabled: false
+  rules: []
+nn_score_fusion:
+  enabled: true
+  categories:
+  - cable
+  - capsule
+  - pill
+  - metal_nut
+  - screw
+  - transistor
+  - zipper
+  - pushpins
+  - screw_bag
+  - splicing_connectors
+  - capsules
+  - candle
+  - macaroni1
+  - macaroni2
+  - pcb1
+  - pcb2
+  - pcb3
+  - pcb4
+  - pipe_fryum
+  - bracket_black
+  - bracket_brown
+  - bracket_white
+  - connector
+  - metal_plate
+  - tubes
+  mode: f1_safe_residual
+  capm_residual_weight: 0.35
+  capm_center: 0.622
+  capm_delta_clip: 0.15
+  min_capm_score: 0.05
+  boundary_rescue_enabled: true
+  rescue_patch_low: 0.48
+  rescue_patch_high: 0.49
+  rescue_delta_center: 0.025
+  rescue_weight: 1.0
+  rescue_max_lift: 0.04
+  secondary_rescue_enabled: false
+  secondary_patch_low: 0.43
+  secondary_patch_high: 0.5
+  secondary_delta_center: 0.06
+  secondary_weight: 0.2
+  secondary_max_lift: 0.012
+  delta_margin_rescue_enabled: false
+  delta_margin_center: -0.06
+  delta_margin_weight: 0.9
+  delta_margin_max_lift: 0.03
+  delta_margin_patch_low: 0.0
+  delta_margin_patch_high: 1.0
+  normal_guard_enabled: false
+  guard_final_low: 0.5
+  guard_final_high: 0.52
+  guard_delta_high: 0.05
+  guard_drop: 0.015
+  capm_blend_weight: 0.53
+  profile_by_category:
+    cable: boundary_rescue
+    capsule: delta_margin_rescue
+    transistor: blend_local_nn_strong
+    screw: local_nn_disabled
+    toothbrush: local_nn_disabled
+  profiles:
+    boundary_rescue:
+      capm_residual_weight: 0.35
+      capm_center: 0.622
+      capm_delta_clip: 0.15
+      boundary_rescue_enabled: true
+      rescue_patch_low: 0.48
+      rescue_patch_high: 0.49
+      rescue_delta_center: 0.025
+      rescue_weight: 1.0
+      rescue_max_lift: 0.04
+      secondary_rescue_enabled: false
+      normal_guard_enabled: false
+    delta_margin_rescue:
+      capm_residual_weight: 0.62
+      capm_center: 0.42
+      capm_delta_clip: 0.2
+      boundary_rescue_enabled: false
+      secondary_rescue_enabled: false
+      delta_margin_rescue_enabled: true
+      delta_margin_center: -0.06
+      delta_margin_weight: 0.9
+      delta_margin_max_lift: 0.03
+      delta_margin_patch_low: 0.0
+      delta_margin_patch_high: 1.0
+      normal_guard_enabled: false
+    blend_local_nn_strong:
+      mode: blend
+      capm_blend_weight: 0.75
+      min_capm_score: 0.05
+      boundary_rescue_enabled: false
+      secondary_rescue_enabled: false
+      delta_margin_rescue_enabled: false
+      normal_guard_enabled: false
+    local_nn_disabled:
+      capm_residual_weight: 0.0
+      capm_center: 0.0
+      capm_delta_clip: 0.0
+      boundary_rescue_enabled: false
+      secondary_rescue_enabled: false
+      delta_margin_rescue_enabled: false
+      normal_guard_enabled: false
+texture_safe:
+  enabled: true
+  categories:
+  - carpet
+  - grid
+  - leather
+  - tile
+  - wood
+score_calibration:
+  enabled: true
+  categories:
+  - screw
+  mode: logistic
+  category_overrides:
+    screw:
+      center: 0.39
+      temperature: 0.055
+decision_thresholds:
+  profile_by_category:
+    screw: elongated_small_object_threshold
+  profiles:
+    elongated_small_object_threshold: 0.62
+composition_match:
+  enabled: true
+  min_area_frac: 0.0015
+  match_tau: 0.46
+  w_card: 0.58
+  w_extra: 0.52
+  w_missing: 0.54
+  w_attr: 0.34
+  attr_color: 0.22
+  attr_pos: 0.08
+  fallback_components: true
+  fallback_min_area_frac: 0.0015
+  fallback_max_area_frac: 0.35
+  fallback_max_components: 48
+  fallback_close_ratio: 0.01
+  inject_csm_into_clip_map: false
+logical_gate:
+  common:
+    enabled: true
+    categories:
+    - breakfast_box
+    - juice_bottle
+    - pushpins
+    - screw_bag
+    - splicing_connectors
+    score_policy: anchored_residual
+    min_supports: 2
+    vqa_requires_support: true
+    unsupported_logical_cap: 0.58
+    weak_logical_cap: 0.62
+    strong_non_vqa: 0.78
+    support_thresholds:
+      spatial: 0.7
+      clip_text: 0.74
+      gecm: 0.58
+      comp_type: 0.52
+      grid: 0.52
+      blob: 0.6
+      hue: 0.6
+      csm: 0.5
+    residual:
+      use_direct_final: true
+      min_delta: -0.025
+      max_delta: 0.025
+      route_margin: 0.012
+      route_mode: any
+      signals:
+        grid:
+          center: 0.3
+          weight: 0.03
+        spatial:
+          center: 0.62
+          weight: 0.02
+        comp_type:
+          center: 0.8
+          weight: 0.015
+        blob:
+          center: 0.5
+          weight: 0.02
+        hue:
+          center: 0.5
+          weight: 0.018
+        clip_text:
+          center: 0.55
+          weight: 0.01
+      route_signals:
+        grid: 0.75
+        spatial: 0.72
+        blob: 0.72
+        hue: 0.7
+        comp_type: 0.9
+        csm: 0.5
+  profile_by_category:
+    breakfast_box: grid_arrangement_profile
+    juice_bottle: label_fill_level_profile
+    pushpins: count_grid_profile
+    screw_bag: component_count_profile
+    splicing_connectors: color_spatial_profile
+  profiles:
+    grid_arrangement_profile:
+      min_supports: 1
+      support_enabled:
+        spatial: false
+        comp_type: false
+        clip_text: false
+        gecm: false
+        grid: true
+        blob: false
+        hue: false
+      support_thresholds:
+        grid: 0.72
+      residual:
+        use_direct_final: true
+        min_delta: -0.035
+        max_delta: 0.035
+        route_margin: 0.02
+        route_mode: any
+        signals:
+          grid:
+            center: 0.15
+            weight: 0.07
+          comp_type:
+            center: 0.85
+            weight: 0.03
+        route_signals:
+          grid: 0.72
+    label_fill_level_profile:
+      score_policy: branch_max
+      min_supports: 1
+      support_enabled:
+        spatial: false
+        hue: false
+        clip_text: false
+        gecm: false
+        comp_type: false
+        grid: true
+        blob: false
+        csm: false
+      support_thresholds:
+        grid: 0.1
+      residual:
+        use_direct_final: true
+        branch_base: 0.5
+        min_delta: -0.35
+        max_delta: 0.35
+        route_margin: 0.025
+        route_mode: any
+        signals:
+          grid:
+            center: 0.055
+            weight: 2.55
+          clip_text:
+            center: 0.22
+            weight: -0.4
+        route_signals:
+          grid: 0.12
+    count_grid_profile:
+      score_policy: branch_max
+      min_supports: 1
+      support_thresholds:
+        grid: 0.66
+      residual:
+        use_direct_final: true
+        branch_base: 0.5
+        min_delta: -0.36
+        max_delta: 0.36
+        route_margin: 0.035
+        route_mode: any
+        signals:
+          grid:
+            center: 0.67
+            weight: 2.35
+          capm_nn:
+            center: 0.49
+            weight: 0.6
+        route_signals:
+          grid: 0.66
+      support_enabled:
+        spatial: false
+        hue: false
+        clip_text: false
+        gecm: false
+        comp_type: false
+        grid: true
+        blob: false
+        csm: false
+    component_count_profile:
+      score_policy: branch_max
+      min_supports: 1
+      support_thresholds:
+        comp_type: 0.65
+        gecm: 0.45
+        blob: 0.6
+        csm: 0.42
+      residual:
+        use_direct_final: true
+        branch_base: 0.5
+        min_delta: -0.2
+        max_delta: 0.22
+        route_margin: 0.025
+        route_mode: any
+        signals:
+          csm:
+            center: 0.3
+            weight: 0.55
+          capm_nn:
+            center: 0.54
+            weight: 0.2
+          map_gate:
+            center: 0.25
+            weight: 0.12
+          logical_valid:
+            center: 0.8
+            weight: 0.1
+        route_signals:
+          csm: 0.42
+          comp_type: 0.65
+          blob: 0.6
+      support_enabled:
+        spatial: false
+        hue: false
+        clip_text: false
+        gecm: true
+        comp_type: true
+        grid: false
+        blob: true
+        csm: true
+    color_spatial_profile:
+      score_policy: branch_max
+      min_supports: 1
+      support_thresholds:
+        clip_text: 0.455
+      residual:
+        use_direct_final: true
+        branch_base: 0.5
+        min_delta: -0.35
+        max_delta: 0.35
+        route_margin: 0.02
+        route_mode: any
+        signals:
+          clip_text:
+            center: 0.455
+            weight: 2.0
+          hue:
+            center: 0.2
+            weight: -0.5
+          capm_nn:
+            center: 0.48
+            weight: 1.0
+          map_gate:
+            center: 0.2
+            weight: 0.3
+        route_signals:
+          clip_text: 0.455
+      support_enabled:
+        spatial: false
+        hue: false
+        clip_text: true
+        gecm: false
+        comp_type: false
+        grid: false
+        blob: false
+        csm: false
+logical_map_routing:
+  common:
+    enabled: true
+    logical_map_blend: 0.06
+    logical_map_floor_percentile: 82.0
+    spatial_map_weight: 0.34
+    clip_map_weight: 0.12
+    csm_map_weight: 0.42
+    sparse_map_weight: 0.12
+    clip_map_scale: 15.0
+    route_delta_threshold: 0.012
+    route_mode: any
+    route_signals:
+      grid: 0.75
+      spatial: 0.72
+      blob: 0.72
+      hue: 0.7
+      comp_type: 0.9
+    normal_suppress_structural_below: 0.0
+    normal_map_suppression: 1.0
+    object_focus_enabled: false
+    object_focus_categories:
+    - breakfast_box
+    - juice_bottle
+    - pushpins
+    - screw_bag
+    - splicing_connectors
+    object_local_weight: 0.55
+    object_patch_weight: 0.45
+    object_map_floor_percentile: 82.0
+    object_map_blend: 0.0
+    object_comp_type_threshold: 0.99
+    object_structural_threshold: 0.555
+    object_focus_threshold: 0.45
+    object_score_lift_enabled: false
+    object_score_center: 0.25
+    object_score_weight: 0.04
+    object_score_max_lift: 0.02
+    part_focus_enabled: true
+    part_focus_categories:
+    - breakfast_box
+    - juice_bottle
+    - pushpins
+    - screw_bag
+    - splicing_connectors
+    part_restrict_to_foreground: true
+    part_local_weight: 0.45
+    part_patch_weight: 0.35
+    part_micro_weight: 0.08
+    part_structural_weight: 0.08
+    part_base_weight: 0.1
+    part_csm_weight: 0.0
+    part_focus_floor_percentile: 90.0
+    part_focus_binary_threshold: 0.25
+    part_focus_open_ratio: 0.0015
+    part_focus_close_ratio: 0.003
+    part_focus_smooth_ratio: 0.0025
+    part_focus_min_area_ratio: 8.0e-05
+    part_focus_max_area_ratio: 0.055
+    part_focus_max_components: 3
+    part_focus_top_ratio: 0.01
+    part_focus_area_threshold: 0.35
+    part_focus_score_threshold: 0.55
+    part_focus_max_active_area: 0.08
+    part_focus_final_threshold: 0.62
+    part_focus_structural_threshold: 0.54
+    part_focus_min_support_count: 1.0
+    part_focus_map_blend: 0.3
+  profile_by_category:
+    breakfast_box: grid_arrangement_profile
+    juice_bottle: label_fill_level_profile
+    pushpins: count_grid_profile
+    screw_bag: component_count_profile
+    splicing_connectors: color_spatial_profile
+  profiles:
+    grid_arrangement_profile:
+      route_delta_threshold: 0.01
+      route_signals:
+        grid: 0.72
+      logical_map_blend: 0.08
+      normal_suppress_structural_below: 0.0
+      normal_map_suppression: 1.0
+      part_focus_enabled: true
+      part_focus_map_blend: 0.2
+      part_focus_final_threshold: 0.58
+      part_focus_score_threshold: 0.6
+      part_focus_max_components: 2
+      part_focus_floor_percentile: 91.0
+    label_fill_level_profile:
+      route_signals:
+        grid: 0.1
+      logical_map_blend: 0.0
+      normal_suppress_structural_below: 0.0
+      normal_map_suppression: 1.0
+      label_focus_enabled: false
+      label_focus_map_blend: 0.38
+      label_focus_floor_percentile: 84.0
+      label_focus_grid_threshold: 0.1
+      label_focus_delta_threshold: 0.02
+      label_focus_y0: 0.2
+      label_focus_y1: 0.58
+      label_focus_x0: 0.18
+      label_focus_x1: 0.82
+      label_symbol_focus_enabled: false
+      structural_focus_enabled: false
+      part_focus_enabled: true
+      part_focus_map_blend: 0.24
+      part_focus_final_threshold: 0.6
+      part_focus_score_threshold: 0.58
+      part_focus_floor_percentile: 90.0
+      part_focus_max_components: 2
+    count_grid_profile:
+      route_signals:
+        grid: 0.66
+      logical_map_blend: 0.0
+      csm_map_weight: 0.0
+      clip_map_weight: 0.0
+      spatial_map_weight: 0.0
+      sparse_map_weight: 0.0
+      normal_suppress_structural_below: 0.0
+      normal_map_suppression: 1.0
+      part_focus_enabled: true
+      part_focus_map_blend: 0.46
+      part_focus_final_threshold: 0.6
+      part_focus_score_threshold: 0.52
+      part_focus_max_active_area: 0.075
+      part_focus_floor_percentile: 88.0
+      part_focus_max_components: 2
+      part_focus_min_area_ratio: 8.0e-05
+      part_focus_max_area_ratio: 0.04
+    component_count_profile:
+      route_signals:
+        csm: 0.42
+        comp_type: 0.65
+        blob: 0.6
+      logical_map_blend: 0.04
+      csm_map_weight: 0.2
+      normal_suppress_structural_below: 0.0
+      normal_map_suppression: 1.0
+      part_focus_enabled: true
+      part_focus_map_blend: 0.36
+      part_focus_final_threshold: 0.58
+      part_focus_score_threshold: 0.52
+      part_focus_floor_percentile: 88.0
+      part_focus_max_components: 4
+      part_focus_max_area_ratio: 0.07
+      part_csm_weight: 0.1
+    color_spatial_profile:
+      route_signals:
+        clip_text: 0.455
+      logical_map_blend: 0.08
+      normal_suppress_structural_below: 0.0
+      normal_map_suppression: 1.0
+      part_focus_enabled: true
+      part_focus_map_blend: 0.18
+      part_focus_final_threshold: 0.6
+      part_focus_score_threshold: 0.58
+      part_focus_floor_percentile: 91.0
+      part_focus_max_components: 3
+score_update_policy:
+  enabled: true
+  default_action: keep
+  locked_categories:
+  - bottle
+  - carpet
+  - grid
+  - hazelnut
+  - leather
+  - metal_nut
+  - tile
+  - zipper
+  profile_by_category:
+    cable: local_nn_tiny_balanced
+    pill: local_nn_micro_balanced
+    screw: local_focus_negative_guard
+    toothbrush: compact_area_balanced
+    wood: compact_area_micro_balanced
+    transistor: delta_negative_guard
+    capsule: keep_anchor_only
+    breakfast_box: logical_anchor_guard
+    juice_bottle: logical_anchor_guard
+    pushpins: logical_anchor_guard
+    screw_bag: logical_anchor_guard
+    splicing_connectors: logical_anchor_guard
+  profiles:
+    keep_anchor_only:
+      action: keep
+    local_nn_tiny_balanced:
+      action: residual
+      signal: local_nn_score
+      center: 0.622
+      weight: 0.03
+      clip: 0.018
+      direction: balanced
+    local_nn_micro_balanced:
+      action: residual
+      signal: local_nn_score
+      center: 0.622
+      weight: 0.012
+      clip: 0.008
+      direction: balanced
+    local_focus_negative_guard:
+      action: residual
+      signal: local_focus_score
+      center: 0.5
+      weight: 0.02
+      clip: 0.01
+      direction: negative_only
+    compact_area_balanced:
+      action: residual
+      signal: compact_area_score
+      center: 0.16
+      weight: 0.17
+      clip: 0.035
+      direction: balanced
+    compact_area_micro_balanced:
+      action: residual
+      signal: compact_area_score
+      center: 0.02
+      weight: 0.65
+      clip: 0.03
+      direction: balanced
+    delta_negative_guard:
+      action: residual
+      signal: local_nn_delta
+      center: 0.0
+      weight: 0.03
+      clip: 0.015
+      direction: negative_only
+    logical_anchor_guard:
+      action: keep
+score_refinement:
+  common:
+    enabled: true
+    categories:
+    - juice_bottle
+    - pushpins
+    - screw_bag
+    - splicing_connectors
+  profile_by_category:
+    juice_bottle: label_fill_level_score_refine
+    pushpins: count_grid_score_refine
+    screw_bag: component_count_score_refine
+    splicing_connectors: color_spatial_score_refine
+  profiles:
+    label_fill_level_score_refine:
+      enabled: true
+      min_delta: -0.03
+      max_delta: 0.03
+      signals:
+        logical_raw:
+          center: 0.84
+          weight: 0.5
+        focus_confidence:
+          center: 0.94
+          weight: 2.0
+      model:
+        enabled: true
+        activation: sigmoid
+        policy: blend
+        blend_weight: 0.45
+        max_shift: 0.08
+        bias: -0.15
+        signals:
+          map_gate:
+            center: 0.45
+            scale: 0.22
+            weight: 1.2
+          logical_hue:
+            center: 0.38
+            scale: 0.28
+            weight: 0.55
+          logical_support_count:
+            center: 0.45
+            scale: 1.0
+            weight: 0.35
+          logical_residual_delta:
+            center: 0.0
+            scale: 0.05
+            weight: 0.45
+          final:
+            center: 0.5
+            scale: 0.18
+            weight: 0.35
+    count_grid_score_refine:
+      enabled: true
+      min_delta: -0.08
+      max_delta: 0.08
+      signals:
+        logical_valid:
+          center: 0.5
+          weight: 0.08
+        capm_nn:
+          center: 0.5
+          weight: 4.0
+      model:
+        enabled: false
+    component_count_score_refine:
+      enabled: true
+      min_delta: -0.12
+      max_delta: 0.12
+      signals:
+        capm_nn:
+          center: 0.5
+          weight: 1.0
+        logical_support_count:
+          center: 0.7
+          weight: 0.05
+      model:
+        enabled: true
+        activation: sigmoid
+        policy: blend
+        blend_weight: 0.4
+        max_shift: 0.06
+        bias: -0.25
+        signals:
+          capm_nn:
+            center: 0.5
+            scale: 0.16
+            weight: 0.95
+          map_gate:
+            center: 0.3
+            scale: 0.25
+            weight: 0.65
+          logical_blob:
+            center: 0.28
+            scale: 0.35
+            weight: 0.45
+          logical_support_count:
+            center: 0.35
+            scale: 1.0
+            weight: 0.3
+          final:
+            center: 0.5
+            scale: 0.18
+            weight: 0.2
+    color_spatial_score_refine:
+      enabled: true
+      min_delta: -0.03
+      max_delta: 0.03
+      signals:
+        logical_clip_text:
+          center: 0.46
+          weight: -1.0
+      model:
+        enabled: false
+  category_overrides: {}

@@ -1,0 +1,216 @@
+"""
+Anomaly Detection Metrics for SceneVAD.
+
+Implements:
+  - Image-level AUROC (auroc_sp)
+  - Pixel-level AUROC (auroc_px)
+  - AUPRO (Area Under Per-Region Overlap)
+  - PRO per-category table
+  - F1 at optimal/percentile threshold
+"""
+from __future__ import annotations
+import math
+from typing import List, Optional, Tuple
+
+import numpy as np
+
+
+# ── Image-level AUROC ─────────────────────────────────────────────────
+
+def auroc_image(labels: List[int], scores: List[float]) -> float:
+    """Image-level AUROC. Returns NaN if only one class present."""
+    from sklearn.metrics import roc_auc_score
+    if len(set(labels)) < 2:
+        return float("nan")
+    return float(roc_auc_score(labels, scores))
+
+
+# ── Pixel-level AUROC ─────────────────────────────────────────────────
+
+def auroc_pixel(
+    gt_masks:  List[np.ndarray],
+    pred_maps: List[np.ndarray],
+) -> float:
+    """
+    Pixel-level AUROC computed over all anomalous test images that
+    have a ground-truth mask.
+
+    gt_masks  : list of (H, W) bool/uint8 arrays (1 = anomaly pixel)
+    pred_maps : list of (H, W) float32 anomaly score maps
+
+    Returns NaN if no GT masks are provided.
+    """
+    from sklearn.metrics import roc_auc_score
+    if not gt_masks:
+        return float("nan")
+    gt_flat   = np.concatenate([m.ravel().astype(np.int32) for m in gt_masks])
+    pred_flat = np.concatenate([p.ravel().astype(np.float32) for p in pred_maps])
+    if gt_flat.max() == 0 or gt_flat.min() == gt_flat.max():
+        return float("nan")
+    return float(roc_auc_score(gt_flat, pred_flat))
+
+
+# ── AUPRO ──────────────────────────────────────────────────────────────
+
+def _compute_pro_curve(
+    gt_masks:  List[np.ndarray],
+    pred_maps: List[np.ndarray],
+    n_thresh:  int = 100,
+) -> Tuple[np.ndarray, np.ndarray]:
+    """
+    Compute the PRO (Per-Region Overlap) curve.
+
+    For each threshold t:
+      - Binary prediction B(t) = pred_map >= t
+      - PRO(t) = mean recall over all ground-truth anomaly regions
+        (connected components in gt_mask)
+      - FPR(t) = predicted-anomaly pixels in normal regions /
+                 total normal pixels
+
+    Returns (fpr_array, pro_array) sorted by increasing fpr.
+    """
+    from scipy import ndimage
+
+    # Collect all GT regions and the corresponding pred-map crops
+    regions: list = []   # (gt_region_bool, pred_values_in_region)
+    total_normal = 0
+
+    for gt, pred in zip(gt_masks, pred_maps):
+        gt_bool = gt.astype(bool)
+        # Collect normal pixel count (for FPR denominator)
+        total_normal += int((~gt_bool).sum())
+        # Label connected components in GT mask
+        labeled, n_comp = ndimage.label(gt_bool)
+        for comp_id in range(1, n_comp + 1):
+            region_mask = labeled == comp_id
+            regions.append((region_mask, pred))
+
+    if not regions or total_normal == 0:
+        return np.array([0.0, 1.0]), np.array([0.0, 1.0])
+
+    # Gather all score values to define thresholds
+    all_scores = np.concatenate([pred.ravel() for _, pred in zip(gt_masks, pred_maps)])
+    thresholds = np.percentile(all_scores, np.linspace(0, 100, n_thresh))
+    thresholds = np.unique(thresholds)[::-1]  # high → low
+
+    fpr_vals, pro_vals = [], []
+    for t in thresholds:
+        # PRO: mean per-region recall
+        recalls = []
+        for region_mask, pred in regions:
+            tp = int((pred[region_mask] >= t).sum())
+            fn = int(region_mask.sum()) - tp
+            recalls.append(tp / (tp + fn + 1e-8))
+        pro = float(np.mean(recalls))
+
+        # FPR: over all normal pixels
+        fp = sum(
+            int(((pred >= t) & (~gt.astype(bool))).sum())
+            for gt, pred in zip(gt_masks, pred_maps)
+        )
+        fpr = fp / (total_normal + 1e-8)
+
+        fpr_vals.append(fpr)
+        pro_vals.append(pro)
+
+    # Sort by increasing FPR
+    fpr_arr = np.array(fpr_vals)
+    pro_arr = np.array(pro_vals)
+    order   = np.argsort(fpr_arr)
+    return fpr_arr[order], pro_arr[order]
+
+
+def aupro(
+    gt_masks:  List[np.ndarray],
+    pred_maps: List[np.ndarray],
+    max_fpr:   float = 0.3,
+    n_thresh:  int   = 100,
+) -> float:
+    """
+    Area Under the Per-Region Overlap (AUPRO) curve.
+
+    Follows the MVTec AD evaluation protocol (Bergmann et al., 2019):
+    integrate PRO over FPR ∈ [0, max_fpr], then normalise by max_fpr.
+
+    Returns NaN if no GT masks are provided.
+
+    Parameters
+    ----------
+    gt_masks  : GT anomaly masks (list of (H, W) uint8/bool arrays)
+    pred_maps : predicted anomaly score maps (list of (H, W) float32)
+    max_fpr   : integration upper limit (default 0.3 = MVTec standard)
+    n_thresh  : number of thresholds for numerical integration
+
+    Returns
+    -------
+    aupro_score : float in [0, 1], or NaN
+    """
+    if not gt_masks:
+        return float("nan")
+    fpr, pro = _compute_pro_curve(gt_masks, pred_maps, n_thresh=n_thresh)
+
+    # Clip to [0, max_fpr]
+    mask    = fpr <= max_fpr
+    fpr_c   = np.concatenate([fpr[mask], [max_fpr]])
+    pro_c   = np.concatenate([pro[mask], [float(np.interp(max_fpr, fpr, pro))]])
+
+    # Trapezoidal integration, normalised by max_fpr
+    # np.trapz deprecated in NumPy ≥2.0 → use np.trapezoid if available
+    _trapz = getattr(np, 'trapezoid', None) or np.trapz
+    aupro_val = float(_trapz(pro_c, fpr_c) / max_fpr)
+    return min(1.0, max(0.0, aupro_val))
+
+
+# ── F1 score ───────────────────────────────────────────────────────────
+
+def f1_at_percentile(
+    labels:     List[int],
+    scores:     List[float],
+    percentile: float = 50.0,
+) -> float:
+    """F1 at the given score percentile (default: median threshold)."""
+    from sklearn.metrics import f1_score
+    threshold = float(np.percentile(scores, percentile))
+    preds     = [1 if s >= threshold else 0 for s in scores]
+    return float(f1_score(labels, preds, zero_division=0))
+
+
+def f1_optimal(
+    labels: List[int],
+    scores: List[float],
+) -> Tuple[float, float]:
+    """
+    F1 at the threshold that maximises F1 score.
+    Returns (f1_max, optimal_threshold).
+    """
+    from sklearn.metrics import f1_score
+    from sklearn.metrics import roc_curve
+
+    fprs, tprs, threshs = roc_curve(labels, scores)
+    best_f1, best_t = 0.0, 0.5
+    for t in threshs:
+        preds = [1 if s >= t else 0 for s in scores]
+        f = float(f1_score(labels, preds, zero_division=0))
+        if f > best_f1:
+            best_f1, best_t = f, float(t)
+    return best_f1, best_t
+
+
+# ── Backward-compatible aliases (used by evaluate.py) ─────────────────
+def compute_auroc(scores: list, labels: list) -> float:
+    """Alias: compute_auroc(scores, labels) → auroc_image(labels, scores)."""
+    return auroc_image(labels, scores)
+
+
+def compute_pixel_auroc(
+    pred_maps: list,
+    gt_masks:  list,
+) -> float:
+    """Alias: compute_pixel_auroc(pred_maps, gt_masks) → auroc_pixel(gt, pred)."""
+    return auroc_pixel(gt_masks, pred_maps)
+
+
+def compute_f1_max(scores: list, labels: list) -> float:
+    """Alias: compute_f1_max → f1_optimal (returns f1 only)."""
+    f1, _ = f1_optimal(labels, scores)
+    return f1
